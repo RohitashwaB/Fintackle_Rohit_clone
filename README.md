@@ -1,4 +1,4 @@
-# JEV-Based Router (Fintackle)
+# Fintackle
 
 Frontend demo for a university project (CSE299). It shows a web UI for a system that takes a mixed financial/technical prompt, decomposes it into sub-tasks, routes each sub-task to the best LLM using live benchmark scores (simulated), and runs low-confidence sub-tasks through a parallel path (3 candidate models + judge + sandbox check). **No backend and no real LLM calls** — all data is dummy, produced in `frontend/src/mockApi.js` with fake latency so it feels like a working product.
 

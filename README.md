@@ -1,65 +1,84 @@
 # Fintackle
 
-Frontend demo for a university project (CSE299). It shows a web UI for a system that takes a mixed financial/technical prompt, decomposes it into sub-tasks, routes each sub-task to the best LLM using live benchmark scores (simulated), and runs low-confidence sub-tasks through a parallel path (3 candidate models + judge + sandbox check). **No backend and no real LLM calls** — all data is dummy, produced in `frontend/src/mockApi.js` with fake latency so it feels like a working product.
+Full-stack vertical slice for a university project (CSE299). **Fintackle** takes a mixed financial/technical user prompt, decomposes it into granular, typed sub-tasks using **Nace AI's Drex Max Finance (`drex-max-finance`)** System One model, routes each sub-task based on domain benchmark scores, runs low-confidence sub-tasks through a 3-model parallel verification path (with blind Judge ranking and Sandbox validation), and synthesizes a final verified financial response.
 
-## Run it
+## Key Features
 
-**Option A — open directly (no build step):**
-1. Open `frontend/index.html` in a browser.
+- **System One Prompt Decomposition (`Drex Max Finance`):** Classifies prompts in real time into typed sub-tasks (`Extraction`, `Calculation`, `Code`, `Analysis`, `Chart`) with calibrated confidence scores.
+- **Interactive Sub-Task Checklist:** Displays decomposed sub-tasks inside a collapsible, checklist-style breakdown with color-coded category badges.
+- **Dynamic Benchmark-Driven Routing:** Routes high-confidence sub-tasks to the top-ranked domain model and updates the live **Benchmark Scores** panel as each sub-task is inspected.
+- **Parallel 3-Model Fallback Path:** Any sub-task scoring below the user's selected confidence threshold (e.g., `< 0.85` or `< 0.95`) triggers a 3-model parallel execution panel showing candidate roles, benchmark scores, and Judge/Sandbox verification.
+- **Token & Cost Telemetry:** Calculates input/output token usage, routed execution cost, and estimated savings compared to running a single frontier LLM end-to-end.
+- **Verified Answer Synthesis:** Generates a structured final response addressing every decomposed sub-task via Groq (`llama-3.1-8b-instant` / active chat model) with an offline fallback synthesizer.
 
-**Option B — local static server (recommended for consistent behavior):**
-```bash
-cd frontend
-python3 -m http.server 4173
-# then open http://localhost:4173
-```
+## Folder Structure
 
-## Folder structure
-
-```
+```text
+backend/
+  fintackle_server.py         # Python HTTP server serving both the UI and POST /classify (Drex Max Finance + Groq)
+  requirements.txt            # Python dependencies (nace-sdk, groq, python-dotenv)
+  .env.example                # Template for NACE_API_KEY and GROQ_API_KEY
 frontend/
-  index.html                  # App shell and tabs (New request, Run, Results, Settings)
+  index.html                  # App shell and views (New request, Run, Results, Settings)
   src/
-    style.css                 # Responsive, dark-mode, monochrome wireframe look
-    app.js                    # UI, navigation, localStorage, rendering
-    mockApi.js                # ONLY place that produces run data (async + fake latency)
+    style.css                 # Clean white-mode theme, checklist cards, and responsive tables
+    app.js                    # Live /classify integration, benchmark rendering, cost log, and localStorage history
+    mockApi.js                # Config loader, comparison aggregations, and offline fallback decomposition
     data/
       benchmarks.json         # Benchmark scores by category/model
       models.json             # Model catalog + cost/latency metadata
-      examples.json           # Example prompts
-      benchmarks.js           # Same data exposed on window for file:// usage
+      examples.json           # Example financial prompts
+      benchmarks.js           # Window-exposed benchmark data
       models.js
       examples.js
 .github/workflows/pages.yml   # Deploys frontend/ to GitHub Pages on push to main
 ```
 
-## Replace `mockApi.js` with a real backend
+## How to Run Locally
 
-Keep every data-producing function in `mockApi.js` and preserve its input/output shape; the UI only calls these functions:
+### 1. Configure Environment Variables
+Create a `.env` file inside `backend/` (never commit this file to Git):
 
-| Function | Purpose | Returns |
-|---|---|---|
-| `getConfig()` | Load benchmarks, models, examples, defaults | `{ benchmarks, models, examples, defaults }` |
-| `runRequest({ prompt, threshold, judgeEnabled })` | Run decomposition/routing/parallel/judge/sandbox (simulated) | run object with `id, createdAt, prompt, subtasks[], events[], usedParallel, fallbackUsed, totals` |
-| `aggregateComparisons(runs)` | Results comparison data | `{ labels, avgCost, avgTimeMs, quality }` |
-| `decomposePrompt(prompt)` | Preview decomposition (used by UI) | sub-task descriptors |
-
-To connect a Python API later, replace implementations with `fetch()` calls, e.g.:
-
-```js
-async function runRequest(payload) {
-  const res = await fetch("/api/run", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  if (!res.ok) throw new Error("Run failed");
-  return res.json();
-}
+```bash
+cd backend
+cp .env.example .env
+# Add your keys inside backend/.env:
+# NACE_API_KEY=nace_sk_...
+# GROQ_API_KEY=gsk_...
 ```
 
-Keep the returned run shape stable (`subtasks` with `status/cost/timeMs/confidence/model/path/parallel/output`, and `totals` with `cost/timeMs/frontierModel/frontierCost/savedPct`) so `app.js` does not need UI changes.
+### 2. Install Dependencies & Start the Server
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r backend/requirements.txt
+python backend/fintackle_server.py
+```
+
+### 3. Open the App
+Open **`http://localhost:8080`** in your browser. The Python server serves both the static `frontend/` interface and the live `/classify` API endpoint on port `8080`. *(If the backend is offline, the frontend automatically degrades gracefully into local preview mode).*
+
+## API Endpoint (`POST /classify`)
+
+- **Request:**
+  ```json
+  { "prompt": "Extract the revenue table, calculate profit margin growth, and plot a bar chart." }
+  ```
+- **Response:**
+  ```json
+  {
+    "system": "Fintackle",
+    "model_used": "drex-max-finance",
+    "answer_model": "llama-3.1-8b-instant",
+    "tasks": [
+      { "id": "t1", "type": "Extraction", "label": "...", "category": "extraction", "confidence": 0.99 }
+    ],
+    "verified_answer": "...",
+    "all_scores": { "extraction": 0.99, "math": 0.96, "coding": 0.04, "analysis": 0.88, "charting": 0.95 },
+    "latency_ms": 640.5
+  }
+  ```
 
 ## GitHub Pages
 
-`.github/workflows/pages.yml` uploads the `frontend/` directory as a Pages artifact and deploys it when `main` is updated. In the repository settings, set **Pages → Source** to **GitHub Actions**.
+`.github/workflows/pages.yml` deploys `frontend/` automatically when `main` is updated. When hosted statically on GitHub Pages without a running local Python server, the UI uses its built-in fallback mode.

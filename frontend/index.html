@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Fintackle demo</title>
-  <link rel="stylesheet" href="./src/style.css">
+  <title>Fintackle — Smart Financial Task Breakdown</title>
+  <link rel="stylesheet" href="./src/style.css?v=9">
 </head>
 <body>
 <nav>
@@ -15,21 +15,27 @@
     <button id="tabResults" type="button" data-view="results">Results</button>
     <button id="tabSettings" type="button" data-view="settings">Settings</button>
   </div>
-  <div class="feed">FEED: LIVE · API: MOCK</div>
+  <div class="status-pill"><span class="dot"></span> Drex Max Finance</div>
 </nav>
 
 <main id="view-new">
-  <h1>New financial request</h1>
-  <div class="lab">PROMPT</div>
-  <textarea id="prompt" placeholder="Paste a mixed financial prompt, e.g. extract the revenue table, calculate growth, fix this script, chart the result."></textarea>
-  <div class="row between">
-    <div>
-      <div class="lab">PARALLEL-PATH THRESHOLD</div>
-      <select id="threshold"></select>
-    </div>
-    <button class="btn" id="runBtn" type="button">Run request</button>
+  <div class="hero-head">
+    <h1>Fintackle</h1>
   </div>
-  <div class="lab">EXAMPLE PROMPTS</div>
+
+  <div class="prompt-card">
+    <div class="lab">NEW FINANCIAL PROMPT</div>
+    <textarea id="prompt" placeholder="Describe what you need, e.g. Extract the revenue and profit table from Apple's annual report, calculate growth and profit margins, and build a chart dashboard..."></textarea>
+    <div class="row between mt12">
+      <div>
+        <div class="lab">PARALLEL-PATH THRESHOLD</div>
+        <select id="threshold"></select>
+      </div>
+      <button class="btn primary-btn" id="runBtn" type="button">Break down &amp; Run</button>
+    </div>
+  </div>
+
+  <div class="lab mt20">TRY AN EXAMPLE PROMPT</div>
   <div class="chips" id="examples"></div>
 
   <div class="box mt24">
@@ -44,15 +50,38 @@
 <main id="view-run" class="hide">
   <div class="row between start mb16">
     <div>
-      <div class="meta">RUN <span id="runId">—</span></div>
+      <div class="status-line"><span id="drexBadge" class="drex-tag">System One: Ready</span></div>
       <h1 id="promptSummary" class="m0">[Prompt summary]</h1>
     </div>
-    <div class="meta">MODE: LIVE | TOTAL COST: <span id="totalCost">$0.000</span> | TIME: <span id="totalTime">0.0</span> s</div>
+    <div class="hero-stats-pill">
+      <div class="stat-block">
+        <span class="stat-label">TOTAL COST</span>
+        <span class="stat-val" id="totalCost">$0.000</span>
+      </div>
+      <div class="stat-divider"></div>
+      <div class="stat-block">
+        <span class="stat-label">TOTAL TIME</span>
+        <span class="stat-val"><span id="totalTime">0.0</span>s</span>
+      </div>
+    </div>
   </div>
+
+  <!-- Goblin-Tools style interactive checklist decomposition -->
+  <div class="box checklist-card mb16">
+    <div class="parent-task-row" id="toggleChecklist">
+      <span class="chev" id="checklistChev">▾</span>
+      <span class="grip">⋮⋮</span>
+      <input type="checkbox" class="todo-chk" id="parentChk">
+      <span class="parent-task-text" id="fullPromptText">Decomposing prompt...</span>
+      <span class="typed-count-pill" id="subtaskCountBadge">0 subtasks</span>
+    </div>
+    <div class="subtask-checklist" id="goblinChecklist"></div>
+  </div>
+
   <div class="grid">
     <div>
       <div class="box">
-        <h2>Sub-tasks after decomposition</h2>
+        <h2>Routing &amp; execution breakdown</h2>
         <div class="tbl"><table>
           <thead><tr><th>#</th><th>TYPE</th><th>ROUTER PICK</th><th>CONF.</th><th>PATH</th><th>STATUS</th><th>COST</th><th>TIME</th></tr></thead>
           <tbody id="taskRows"></tbody>
@@ -70,21 +99,31 @@
     </div>
     <div>
       <div class="box">
-        <h2 class="h2md">Benchmark scores used by router</h2>
-        <div class="meta mb10">SNAPSHOT: MOCK</div>
+        <div class="row between">
+          <h2 class="h2md m0">Benchmark Scores</h2>
+          <span class="cat-pill" id="benchCategoryBadge">ANALYSIS</span>
+        </div>
+        <div class="meta mb10 mt4">Live model accuracy for active subtask type</div>
         <div id="benchmarkPanel"></div>
       </div>
       <div class="box">
         <h2 class="h2md">Cost log</h2>
-        <div class="dash" id="costLog">Tokens in/out per model<br>Cost vs single frontier model: –</div>
+        <div class="cost-summary-card" id="costLog">
+          <div class="cost-row"><span>Input / Output Tokens</span><strong>—</strong></div>
+          <div class="cost-row"><span>Fintackle Routed Cost</span><strong>$0.000</strong></div>
+          <div class="cost-row highlight"><span>Savings vs. Frontier LLM</span><strong>—</strong></div>
+        </div>
       </div>
     </div>
   </div>
   <div class="box">
-    <h2>Verified answer</h2>
-    <div class="dash" id="answer">Final merged answer appears here</div>
+    <div class="row between mb10">
+      <h2 class="m0">Verified answer</h2>
+      <span class="meta" id="answerModelTag"></span>
+    </div>
+    <div class="answer-box" id="answer">Final merged answer appears here</div>
     <div class="actions mt14">
-      <button class="btn" id="downloadBtn" type="button" disabled>Download log</button>
+      <button class="btn primary-btn" id="downloadBtn" type="button" disabled>Download log</button>
       <button class="btn o" id="replayBtn" type="button" disabled>Replay this run</button>
     </div>
   </div>
@@ -100,7 +139,7 @@
   </div>
   <div class="box">
     <h2>Routing comparison</h2>
-    <p class="meta mb10">Dummy comparison across stored runs: JEV routing vs best single model vs random routing.</p>
+    <p class="meta mb10">Comparison across stored runs: Drex Max Finance routing vs best single model vs random routing.</p>
     <div id="comparisonChart"></div>
   </div>
 </main>
@@ -113,7 +152,7 @@
       <select id="defaultThreshold"></select>
       <label class="check"><input type="checkbox" id="judgeEnabled" checked> Post-execution judge on/off</label>
       <p class="meta">The router reads model benchmark scores from the model list below (and <code>src/data/*</code>).</p>
-      <div class="actions"><button class="btn" id="saveSettings" type="button">Save settings</button><span id="settingsMsg" class="meta"></span></div>
+      <div class="actions"><button class="btn primary-btn" id="saveSettings" type="button">Save settings</button><span id="settingsMsg" class="meta"></span></div>
     </div>
     <div class="box">
       <h2>Models and benchmark scores</h2>
@@ -129,6 +168,6 @@
 <script src="./src/data/models.js"></script>
 <script src="./src/data/examples.js"></script>
 <script src="./src/mockApi.js"></script>
-<script src="./src/app.js"></script>
+<script src="./src/app.js?v=9?v=9"></script>
 </body>
 </html>

@@ -1,0 +1,170 @@
+app:
+  description: ''
+  icon: 🤖
+  icon_background: '#FFEAD5'
+  icon_type: emoji
+  mode: agent-chat
+  name: Fintackle-Analyst
+  use_icon_as_answer_icon: false
+dependencies:
+- current_identifier: null
+  type: marketplace
+  value:
+    marketplace_plugin_unique_identifier: langgenius/duckduckgo:0.0.15@2f3352171d5ef6012aee8a179b05cd3d716e34fa32a334b762283633e88f93cd
+    version: null
+- current_identifier: null
+  type: marketplace
+  value:
+    marketplace_plugin_unique_identifier: langgenius/openrouter:0.2.1@cac50ed282c8d93b2bf06da65ae258697554602f947501a0994cdd6a468555e7
+    version: null
+kind: app
+model_config:
+  agent_mode:
+    enabled: true
+    max_iteration: 10
+    prompt: null
+    strategy: function_call
+    tools:
+    - enabled: true
+      notAuthor: false
+      provider_id: langgenius/duckduckgo/duckduckgo
+      provider_name: langgenius/duckduckgo/duckduckgo
+      provider_type: builtin
+      tool_label: DuckDuckGo AI Chat (deprecated)
+      tool_name: ddgo_ai
+      tool_parameters:
+        model: gpt-3.5
+        proxy_server: null
+        query: null
+      type: builtin
+    - enabled: true
+      notAuthor: false
+      provider_id: langgenius/duckduckgo/duckduckgo
+      provider_name: langgenius/duckduckgo/duckduckgo
+      provider_type: builtin
+      tool_label: DuckDuckGo Image Search
+      tool_name: ddgo_img
+      tool_parameters:
+        backend: null
+        max_results: 3
+        proxy_server: null
+        query: null
+        size: null
+        timelimit: null
+      type: builtin
+    - enabled: true
+      notAuthor: false
+      provider_id: langgenius/duckduckgo/duckduckgo
+      provider_name: langgenius/duckduckgo/duckduckgo
+      provider_type: builtin
+      tool_label: DuckDuckGo Search
+      tool_name: ddgo_search
+      tool_parameters:
+        backend: null
+        max_results: 5
+        proxy_server: null
+        query: null
+        require_summary: false
+      type: builtin
+    - enabled: true
+      notAuthor: false
+      provider_id: langgenius/duckduckgo/duckduckgo
+      provider_name: langgenius/duckduckgo/duckduckgo
+      provider_type: builtin
+      tool_label: DuckDuckGo Translate (deprecated)
+      tool_name: ddgo_translate
+      tool_parameters:
+        proxy_server: null
+        query: null
+        translate_to: en
+      type: builtin
+  annotation_reply:
+    enabled: false
+  chat_prompt_config:
+    prompt:
+    - role: system
+      text: ''
+  completion_prompt_config:
+    conversation_histories_role:
+      assistant_prefix: ''
+      user_prefix: ''
+    prompt:
+      text: ''
+  dataset_configs:
+    datasets:
+      datasets: []
+    reranking_model:
+      reranking_model_name: ''
+      reranking_provider_name: ''
+    retrieval_model: multiple
+    score_threshold_enabled: false
+    top_k: 4
+  dataset_query_variable: ''
+  external_data_tools: []
+  file_upload:
+    allowed_file_extensions:
+    - .JPG
+    - .JPEG
+    - .PNG
+    - .GIF
+    - .WEBP
+    - .SVG
+    - .MP4
+    - .MOV
+    - .MPEG
+    - .WEBM
+    allowed_file_types: []
+    allowed_file_upload_methods:
+    - remote_url
+    - local_file
+    enabled: false
+    image:
+      detail: high
+      enabled: false
+      number_limits: 3
+      transfer_methods:
+      - remote_url
+      - local_file
+    number_limits: 3
+  model:
+    completion_params:
+      stop: []
+    mode: chat
+    name: google/gemini-2.5-pro
+    provider: langgenius/openrouter/openrouter
+  more_like_this:
+    enabled: false
+  opening_statement: ''
+  pre_prompt: Synthesize financial risks, bottlenecks, and comparative investment
+    trade-offs into a concise executive brief.
+  prompt_type: simple
+  retriever_resource:
+    enabled: true
+  sensitive_word_avoidance:
+    enabled: false
+  speech_to_text:
+    enabled: false
+  suggested_questions: []
+  suggested_questions_after_answer:
+    enabled: false
+  text_to_speech:
+    enabled: false
+    language: ''
+    voice: ''
+  user_input_form: []
+site:
+  chat_color_theme: null
+  chat_color_theme_inverted: false
+  copyright: null
+  custom_disclaimer: ''
+  default_language: en-US
+  description: null
+  icon: 🤖
+  icon_background: '#FFEAD5'
+  icon_type: emoji
+  input_placeholder: null
+  privacy_policy: null
+  show_workflow_steps: true
+  title: 'FINTACLE- extractor '
+  use_icon_as_answer_icon: false
+version: 0.7.0

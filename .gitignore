@@ -150,7 +150,7 @@ activemq-data/
 *.sage.py
 
 # Environments
-.env
+
 .envrc
 .venv
 env/
@@ -223,3 +223,7 @@ __marimo__/
 frontend/node_modules/
 frontend/dist/
 .DS_Store
+
+backend/.env
+backend/fintackle.db
+Frontend /

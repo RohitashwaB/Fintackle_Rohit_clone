@@ -8,8 +8,8 @@
   var currentRun = null;
   var running = false;
 
-  function loadRuns() { try { return JSON.parse(localStorage.getItem(RUNS_KEY) || '[]'); } catch (e) { return []; } }
-  function saveRuns(runs) { localStorage.setItem(RUNS_KEY, JSON.stringify(runs.slice(0, 50))); }
+  async function loadRuns() { try { var res = await fetch('/api/runs'); var data = await res.json(); return data.runs || []; } catch (e) { return []; } }
+  function saveRuns(runs) { try { localStorage.setItem(RUNS_KEY, JSON.stringify(runs.slice(0, 50))); } catch (e) {} }
   function loadSettings() { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { return {}; } }
   function saveSettings(s) { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); }
   
@@ -78,8 +78,8 @@
     };
   }
 
-  function renderRecent() {
-    var runs = loadRuns();
+  async function renderRecent() {
+    var runs = await loadRuns();
     var body = document.querySelector("#recentBody");
     if (!body) return;
     if (!runs.length) {
@@ -237,7 +237,7 @@ try {
 var res = await fetch('/classify', {
 method: 'POST',
 headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ prompt: prompt })
+body: JSON.stringify({ prompt: prompt, threshold: threshold, judgeEnabled: judgeEnabled })
 });
 var drexData = await res.json();
 drexTasks = drexData.tasks || [];
@@ -298,7 +298,7 @@ staged[i].status = 'Running';
               (isWin ? "★ Judge Rank #1 (Selected)" : "Judge Rank #" + (k + 1)) + "</span>" +
             "</div>";
           }).join("");
-          var winnerName = top3 ? top3.name : "Gemini 2.5 Pro";
+          var winnerName = top3 && top3[0] ? top3[0].name : "Gemini 2.5 Pro";
           document.querySelector("#judgeBox").innerHTML = "<strong>Post-Execution Judge:</strong> Blind-ranked all 3 outputs by financial accuracy & consistency. Winner: <strong>" + esc(winnerName) + "</strong>.";
           document.querySelector("#sandboxBox").innerHTML = "<strong>Verification Sandbox:</strong> Schema, math & citation checks passed (3/3).";
         }
@@ -321,7 +321,7 @@ renderTaskRows(staged, i);
 }
 renderCostLog(prompt, staged, totalCost);
 $('#answerModelTag').textContent = answerModelName ? 'Generated via ' + answerModelName : '';
-$('#answer').textContent = verifiedAnswerText || ('Completed ' + staged.length + ' typed financial subtasks.');
+$('#answer').innerHTML = formatMarkdown(verifiedAnswerText) || ('Completed ' + staged.length + ' typed financial subtasks.');
 var runRecord = {
 id: 'run_' + Date.now().toString(36),
 createdAt: new Date().toISOString(),
@@ -335,14 +335,14 @@ currentRun = runRecord;
 var runs = loadRuns();
 runs.unshift(runRecord);
 saveRuns(runs);
-renderRecent();
+await renderRecent();
 $('#downloadBtn').disabled = false;
 $('#replayBtn').disabled = false;
 running = false;
 $('#runBtn').disabled = false;
 }
-function renderResults() {
-    var runs = loadRuns();
+  async function renderResults() {
+    var runs = await loadRuns();
     var body = document.querySelector("#resultsBody");
     if (!body) return;
     if (!runs.length) {
@@ -399,11 +399,11 @@ setTimeout(function () { $('#settingsMsg').textContent = ''; }, 1800);
 };
 }
 async function init() {
-config = await api.getConfig();
+  config = await api.getConfig();
 var s = loadSettings();
 setThresholdOptions($('#threshold'), typeof s.threshold === 'number' ? s.threshold : config.defaults.threshold);
 renderExamples();
-renderRecent();
+await renderRecent();
 renderModels();
 renderBenchmarkPanel('analysis');
 initSettings();
@@ -432,13 +432,13 @@ b.addEventListener('click', function () { showView(b.getAttribute('data-view'));
 $('#runBtn').addEventListener('click', function () { doRun(null); });
 $('#replayBtn').addEventListener('click', function () { if (currentRun) doRun(currentRun); });
 $('#downloadBtn').addEventListener('click', function () {
-if (!currentRun) return;
-var blob = new Blob([JSON.stringify(currentRun, null, 2)], { type: 'application/json' });
-var a = document.createElement('a');
-a.href = URL.createObjectURL(blob);
-a.download = currentRun.id + '.json';
-a.click();
-URL.revokeObjectURL(a.href);
+  if (!currentRun) return;
+  var blob = new Blob([JSON.stringify(currentRun, null, 2)], { type: 'application/json' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = currentRun.id + '.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
 });
 }
 init();

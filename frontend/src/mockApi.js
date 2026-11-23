@@ -55,7 +55,7 @@
       labels: ['Drex Max Finance', 'Best single model', 'Random routing'],
       avgCost: [drex, bestSingle, random],
       avgTimeMs: [drexTime, Math.round(drexTime * 1.8), Math.round(drexTime * 1.4)],
-      quality: [94, 89, 74] [94, 89, 74]
+      quality: [94, 89, 74],
     };
   }
 

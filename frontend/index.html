@@ -4,171 +4,261 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>Fintackle — Smart Financial Task Breakdown</title>
-  <link rel="stylesheet" href="./src/style.css?v=9">
+  <title>Fintackle — Financial Intelligence Workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./assets/fintackle-tokens.css">
+  <link rel="stylesheet" href="./src/style.css?v=21">
 </head>
 <body>
-<nav>
-  <div class="logo">Fintackle</div>
-  <div class="tabs" aria-label="Views">
-    <button id="tabNew" class="on" type="button" data-view="new">New request</button>
-    <button id="tabRun" type="button" data-view="run">Run</button>
-    <button id="tabResults" type="button" data-view="results">Results</button>
-    <button id="tabSettings" type="button" data-view="settings">Settings</button>
-  </div>
-  <div class="status-pill"><span class="dot"></span> Drex Max Finance</div>
-</nav>
-
-<main id="view-new">
-  <div class="hero-head">
-    <h1>Fintackle</h1>
-  </div>
-
-  <div class="prompt-card">
-    <div class="lab">NEW FINANCIAL PROMPT</div>
-    <textarea id="prompt" placeholder="Describe what you need, e.g. Extract the revenue and profit table from Apple's annual report, calculate growth and profit margins, and build a chart dashboard..."></textarea>
-    <div class="row between mt12">
-      <div>
-        <div class="lab">PARALLEL-PATH THRESHOLD</div>
-        <select id="threshold"></select>
+  <!-- LOGIN VIEW -->
+  <section id="loginView" class="view login-view" role="main" aria-label="Sign in to Fintackle">
+    <div class="login-split">
+      <!-- LEFT: pure white form column -->
+      <div class="login-left">
+        <img class="login-logo" src="./assets/fintackle-logo-light-transparent.svg" alt="Fintackle" height="32">
+        <div class="login-form-wrap">
+          <h1 class="login-heading">Log in to Fintackle</h1>
+          <form id="loginForm" class="login-form" novalidate>
+            <div class="field">
+              <label for="loginEmail">Email address</label>
+              <input type="email" id="loginEmail" name="email" autocomplete="email" placeholder="name@company.com" required>
+              <span class="field-error" id="loginEmailError" aria-live="polite"></span>
+            </div>
+            <div class="field">
+              <label for="loginPassword">Password</label>
+              <div class="password-wrapper">
+                <input type="password" id="loginPassword" name="password" autocomplete="current-password" placeholder="Enter your password" required>
+                <button type="button" class="password-toggle" aria-label="Toggle password visibility" data-target="loginPassword">
+                  <svg class="icon-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8Z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                </button>
+              </div>
+              <span class="field-error" id="loginPasswordError" aria-live="polite"></span>
+            </div>
+            <button type="submit" class="btn btn-primary btn-block login-btn" id="loginBtn">
+              <span class="login-btn-label">Log in</span>
+              <span class="login-btn-arrow" aria-hidden="true">→</span>
+            </button>
+          </form>
+          <p class="login-hint">Demo: <code>alex.morgan@example.com</code> / any password</p>
+        </div>
       </div>
-      <button class="btn primary-btn" id="runBtn" type="button">Break down &amp; Run</button>
-    </div>
-  </div>
 
-  <div class="lab mt20">TRY AN EXAMPLE PROMPT</div>
-  <div class="chips" id="examples"></div>
-
-  <div class="box mt24">
-    <h2 class="h2sm">Recent runs</h2>
-    <div class="tbl"><table>
-      <thead><tr><th>RUN</th><th>PROMPT</th><th>SUB-TASKS</th><th>COST</th><th>STATUS</th></tr></thead>
-      <tbody id="recentBody"><tr><td colspan="5" class="meta">No runs yet.</td></tr></tbody>
-    </table></div>
-  </div>
-</main>
-
-<main id="view-run" class="hide">
-  <div class="row between start mb16">
-    <div>
-      <div class="status-line"><span id="drexBadge" class="drex-tag">System One: Ready</span></div>
-      <h1 id="promptSummary" class="m0">[Prompt summary]</h1>
-    </div>
-    <div class="hero-stats-pill">
-      <div class="stat-block">
-        <span class="stat-label">TOTAL COST</span>
-        <span class="stat-val" id="totalCost">$0.000</span>
-      </div>
-      <div class="stat-divider"></div>
-      <div class="stat-block">
-        <span class="stat-label">TOTAL TIME</span>
-        <span class="stat-val"><span id="totalTime">0.0</span>s</span>
-      </div>
-    </div>
-  </div>
-
-  <!-- Goblin-Tools style interactive checklist decomposition -->
-  <div class="box checklist-card mb16">
-    <div class="parent-task-row" id="toggleChecklist">
-      <span class="chev" id="checklistChev">▾</span>
-      <span class="grip">⋮⋮</span>
-      <input type="checkbox" class="todo-chk" id="parentChk">
-      <span class="parent-task-text" id="fullPromptText">Decomposing prompt...</span>
-      <span class="typed-count-pill" id="subtaskCountBadge">0 subtasks</span>
-    </div>
-    <div class="subtask-checklist" id="goblinChecklist"></div>
-  </div>
-
-  <div class="grid">
-    <div>
-      <div class="box">
-        <h2>Routing &amp; execution breakdown</h2>
-        <div class="tbl"><table>
-          <thead><tr><th>#</th><th>TYPE</th><th>ROUTER PICK</th><th>CONF.</th><th>PATH</th><th>STATUS</th><th>COST</th><th>TIME</th></tr></thead>
-          <tbody id="taskRows"></tbody>
-        </table></div>
-        <div class="dash hide mt12" id="fallbackNotice">Fallback notice: a sub-task timed out, retried with the next-ranked model.</div>
-      </div>
-      <div class="box hide" id="parallelBox">
-        <h2 id="parallelTitle">Sub-task detail: parallel path</h2>
-        <div class="cands" id="candidates"></div>
-        <div class="two">
-          <div id="judgeBox">Judge: waiting…</div>
-          <div id="sandboxBox">Sandbox: waiting…</div>
+      <!-- RIGHT: locked carbon slate brand column -->
+      <div class="login-right">
+        <div class="login-graphic" aria-hidden="true">
+          <svg viewBox="0 0 360 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g stroke="#1B2D35" stroke-width="1">
+              <path d="M180 120 L60 60 M180 120 L300 60 M180 120 L40 150 M180 120 L320 150 M180 120 L90 210 M180 120 L270 210 M180 120 L180 30"/>
+            </g>
+            <g>
+              <circle cx="180" cy="120" r="26" fill="#0D6652"/>
+              <circle cx="180" cy="120" r="26" stroke="#A3D9CB" stroke-width="2"/>
+              <text x="180" y="124" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="600" fill="#A3D9CB">FT</text>
+              <g fill="#0B1418" stroke="#A3D9CB" stroke-width="1.5">
+                <circle cx="60" cy="60" r="12"/><circle cx="300" cy="60" r="12"/>
+                <circle cx="40" cy="150" r="12"/><circle cx="320" cy="150" r="12"/>
+                <circle cx="90" cy="210" r="12"/><circle cx="270" cy="210" r="12"/>
+                <circle cx="180" cy="30" r="12"/>
+              </g>
+              <g fill="#A3D9CB" font-family="IBM Plex Mono, monospace" font-size="8" text-anchor="middle">
+                <text x="60" y="63">01</text><text x="300" y="63">02</text>
+                <text x="40" y="153">03</text><text x="320" y="153">04</text>
+                <text x="90" y="213">05</text><text x="270" y="213">06</text>
+                <text x="180" y="33">07</text>
+              </g>
+            </g>
+          </svg>
+        </div>
+        <div class="login-copy">
+          <span class="login-eyebrow">SYSTEM-1 ROUTING</span>
+          <h2 class="login-headline">The right financial specialist <span>for every task.</span></h2>
+          <p class="login-subtitle">One prompt, automatically routed to one of seven financial agents.</p>
         </div>
       </div>
     </div>
-    <div>
-      <div class="box">
-        <div class="row between">
-          <h2 class="h2md m0">Benchmark Scores</h2>
-          <span class="cat-pill" id="benchCategoryBadge">ANALYSIS</span>
+  </section>
+
+  <!-- MAIN APP VIEW -->
+  <section id="appView" class="view app-view hide" role="main" aria-label="Fintackle workspace">
+    <!-- LEFT SIDEBAR -->
+    <aside id="sidebar" class="sidebar" aria-label="Conversations">
+      <div class="sidebar-header">
+        <div class="sidebar-brand">
+          <img src="./assets/fintackle-icon-carbon.svg" alt="Fintackle" height="28">
+          <span class="sidebar-brand-name">Fintackle</span>
         </div>
-        <div class="meta mb10 mt4">Live model accuracy for active subtask type</div>
-        <div id="benchmarkPanel"></div>
+        <button class="btn btn-ghost btn-new-chat" id="newChatBtn" aria-label="New chat">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>New chat</span>
+        </button>
       </div>
-      <div class="box">
-        <h2 class="h2md">Cost log</h2>
-        <div class="cost-summary-card" id="costLog">
-          <div class="cost-row"><span>Input / Output Tokens</span><strong>—</strong></div>
-          <div class="cost-row"><span>Fintackle Routed Cost</span><strong>$0.000</strong></div>
-          <div class="cost-row highlight"><span>Savings vs. Frontier LLM</span><strong>—</strong></div>
+      <nav class="conversations-list" aria-label="Conversation history">
+        <ul id="conversationsList" role="list"></ul>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="user-info">
+          <button class="user-avatar" id="userAvatarBtn" aria-label="Alex Morgan, Personal workspace">
+            <span>AM</span>
+          </button>
+          <div class="user-details">
+            <span class="user-name">Alex Morgan</span>
+            <span class="user-workspace">Personal workspace</span>
+          </div>
+        </div>
+        <button class="btn btn-ghost btn-hide-history" id="hideHistoryBtn" aria-label="Hide history">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="21" y1="21" x2="15" y2="15"/><path d="M21 16.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6.5"/></svg>
+          <span>Hide history</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- CENTER CHAT CANVAS -->
+    <main id="chatCanvas" class="chat-canvas" role="region" aria-label="Chat">
+      <header class="chat-header">
+        <div class="chat-title">
+          <span class="workspace-label">Workspace</span>
+          <span class="separator">/</span>
+          <h2 id="conversationTitle">New chat</h2>
+        </div>
+        <button class="btn btn-ghost btn-hide-agent" id="hideAgentBtn" aria-label="Hide agent panel">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <span>Hide agent</span>
+        </button>
+      </header>
+      <div id="messagesContainer" class="messages-container" role="log" aria-live="polite" aria-label="Conversation messages">
+        <div id="messagesList" class="messages-list"></div>
+        <div id="typingIndicator" class="typing-indicator hide" aria-hidden="true">
+          <span></span><span></span><span></span>
+          <span class="typing-text">Financial Data Analyst is thinking…</span>
         </div>
       </div>
-    </div>
-  </div>
-  <div class="box">
-    <div class="row between mb10">
-      <h2 class="m0">Verified answer</h2>
-      <span class="meta" id="answerModelTag"></span>
-    </div>
-    <div class="answer-box" id="answer">Final merged answer appears here</div>
-    <div class="actions mt14">
-      <button class="btn primary-btn" id="downloadBtn" type="button" disabled>Download log</button>
-      <button class="btn o" id="replayBtn" type="button" disabled>Replay this run</button>
-    </div>
-  </div>
-</main>
+      <div id="clarificationPanel" class="clarification-panel hide" role="dialog" aria-modal="true" aria-labelledby="clarificationTitle">
+        <div class="clarification-card">
+          <h3 id="clarificationTitle">Routing clarification</h3>
+          <p id="clarificationSubtitle"></p>
+          <div id="clarificationOptions" class="clarification-options" role="radiogroup" aria-label="Choose which task should lead"></div>
+          <div class="clarification-footer">
+            <p class="clarification-note">Either specialist can start. Your choice determines which agent answers this message.</p>
+            <span class="clarification-engine">Decision engine: <strong id="clarificationEngine">Drex Max Finance</strong></span>
+          </div>
+        </div>
+      </div>
+      <form id="chatForm" class="chat-form" aria-label="Send message" onsubmit="return false">
+        <div class="chat-input-wrapper">
+          <button type="button" class="btn btn-ghost btn-attach" id="attachBtn" aria-label="Attach files">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05a9 9 0 0 0-12.72 0"/><path d="M13.9 21a7 7 0 0 1-13.9-10.85"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            <span>Attach files</span>
+          </button>
+          <div class="input-group">
+            <textarea id="chatInput" name="prompt" placeholder="Describe a financial task…" aria-label="Your message" rows="1"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary btn-send" id="sendBtn" aria-label="Send message" disabled>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </button>
+        </div>
+        <div class="chat-hints">
+          <span class="hint">Enter to send</span>
+          <span class="hint-divider">·</span>
+          <button type="button" class="btn btn-ghost btn-example" id="exampleBtn" aria-label="Try an example">Try an example</button>
+        </div>
+      </form>
+    </main>
 
-<main id="view-results" class="hide">
-  <div class="box">
-    <h2>Past runs</h2>
-    <div class="tbl"><table>
-      <thead><tr><th>ID</th><th>TIME</th><th>PROMPT</th><th>SUB-TASKS</th><th>COST</th><th>DURATION</th><th>PARALLEL</th></tr></thead>
-      <tbody id="resultsBody"><tr><td colspan="7" class="meta">No past runs.</td></tr></tbody>
-    </table></div>
-  </div>
-  <div class="box">
-    <h2>Routing comparison</h2>
-    <p class="meta mb10">Comparison across stored runs: Drex Max Finance routing vs best single model vs random routing.</p>
-    <div id="comparisonChart"></div>
-  </div>
-</main>
+    <!-- RIGHT INSPECTOR PANEL -->
+    <aside id="inspector" class="inspector" aria-label="Agent inspector">
+      <div class="inspector-section">
+        <h3>Assigned agent</h3>
+        <div id="assignedAgent" class="agent-display">
+          <span class="agent-placeholder">Awaiting a prompt</span>
+          <p class="agent-subtext">Once you send a message, your specialist and the reason for the match will appear here.</p>
+        </div>
+      </div>
+      <div class="inspector-section">
+        <h3>Routing visualization</h3>
+        <div id="routingSvg" class="routing-svg-container" aria-label="7-specialist routing visualization"></div>
+      </div>
+      <div class="inspector-section">
+        <h3>Why this agent</h3>
+        <p id="whyAgent" class="why-agent">—</p>
+      </div>
+      <div class="inspector-section">
+        <h3>Decision engine</h3>
+        <select id="decisionEngine" class="select-engine" aria-label="Choose decision engine">
+          <option value="Drex Max Finance">Drex Max Finance</option>
+          <option value="Gemini decision API">Gemini decision API</option>
+        </select>
+      </div>
+      <div class="inspector-section">
+        <h3>Agent model</h3>
+        <span id="agentModel" class="agent-model">—</span>
+      </div>
+    </aside>
+  </section>
 
-<main id="view-settings" class="hide">
-  <div class="grid">
-    <div class="box">
-      <h2>Settings</h2>
-      <div class="lab">DEFAULT PARALLEL-PATH THRESHOLD</div>
-      <select id="defaultThreshold"></select>
-      <label class="check"><input type="checkbox" id="judgeEnabled" checked> Post-execution judge on/off</label>
-      <p class="meta">The router reads model benchmark scores from the model list below (and <code>src/data/*</code>).</p>
-      <div class="actions"><button class="btn primary-btn" id="saveSettings" type="button">Save settings</button><span id="settingsMsg" class="meta"></span></div>
-    </div>
-    <div class="box">
-      <h2>Models and benchmark scores</h2>
-      <div class="tbl"><table>
-        <thead><tr><th>MODEL</th><th>PROVIDER</th><th>CODING</th><th>EXTRACT</th><th>MATH</th><th>ANALYSIS</th><th>CHART</th><th>$/1K</th></tr></thead>
-        <tbody id="modelsBody"></tbody>
-      </table></div>
-    </div>
-  </div>
-</main>
+  <!-- ATTACHMENT MODAL -->
+  <dialog id="attachmentModal" class="modal" aria-modal="true" aria-labelledby="attachmentModalTitle">
+    <form method="dialog" class="modal-content attachment-modal">
+      <header class="modal-header">
+        <h2 id="attachmentModalTitle">Attach files</h2>
+        <button type="button" class="btn btn-ghost modal-close" value="cancel" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <p class="modal-subtitle">Choose one or more files to include with your message.</p>
+        <div class="sample-folder">
+          <span class="folder-label">Sample folder</span>
+          <span class="folder-path">/ Quarter-end close</span>
+        </div>
+        <div class="file-grid" id="fileGrid"></div>
+        <div class="file-dropzone" id="fileDropzone">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <p>Drag & drop files here, or click to browse</p>
+          <span class="dropzone-hint">Excel, CSV, PDF, Word, and images</span>
+          <input type="file" id="fileInput" multiple accept=".xlsx,.xls,.csv,.pdf,.docx,.png,.jpg,.jpeg" hidden>
+        </div>
+        <div id="selectedFiles" class="selected-files hide"></div>
+      </div>
+      <footer class="modal-footer">
+        <button type="button" class="btn btn-secondary" value="cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="attachConfirmBtn" disabled>Attach selected</button>
+      </footer>
+    </form>
+  </dialog>
 
-<script src="./src/data/benchmarks.js"></script>
-<script src="./src/data/models.js"></script>
-<script src="./src/data/examples.js"></script>
-<script src="./src/mockApi.js"></script>
-<script src="./src/app.js?v=2"></script>
+  <!-- SOURCE EXCERPT MODAL -->
+  <dialog id="sourceModal" class="modal" aria-modal="true" aria-labelledby="sourceModalTitle">
+    <form method="dialog" class="modal-content source-modal">
+      <header class="modal-header">
+        <h2 id="sourceModalTitle">SOURCE EXCERPT</h2>
+        <button type="button" class="btn btn-ghost modal-close" value="cancel" aria-label="Close">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="source-header">
+          <span id="sourceFilename" class="source-filename"></span>
+          <span id="sourceLocation" class="source-location"></span>
+        </div>
+        <div id="sourceTable" class="source-table-container"></div>
+      </div>
+      <footer class="modal-footer">
+        <button type="button" class="btn btn-primary" value="close">Close</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- EXAMPLE PROMPTS POPOVER -->
+  <div id="examplePopover" class="popover hide" role="menu" aria-label="Example prompts">
+    <div class="popover-arrow"></div>
+    <ul id="exampleList" role="list"></ul>
+  </div>
+
+  <!-- SUPABASE CLIENT (CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./src/app.js?v=21"></script>
 </body>
 </html>

@@ -1,445 +1,1004 @@
 (function () {
   'use strict';
-  var $ = function (s, r) { return (r || document).querySelector(s); };
-  var RUNS_KEY = 'fintackle.runs';
-  var SETTINGS_KEY = 'fintackle.settings';
-  var api = window.mockApi;
-  var config = null;
-  var currentRun = null;
-  var running = false;
 
-  async function loadRuns() { try { var res = await fetch('/api/runs'); var data = await res.json(); return data.runs || []; } catch (e) { return []; } }
-  function saveRuns(runs) { try { localStorage.setItem(RUNS_KEY, JSON.stringify(runs.slice(0, 50))); } catch (e) {} }
-  function loadSettings() { try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch (e) { return {}; } }
-  function saveSettings(s) { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); }
-  
-  function formatMarkdown(md) {
-    var text = esc(md || "");
-    // Format fenced code blocks
-    text = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\(\S\)]*?)```/g, function (_, lang, code) {
-      return "<pre><code>" + code.trim() + "</code></pre>";
-    });
-    // Format headings
-    text = text.replace(/^###\s+(.*)$/gm, "<h3>$1</h3>");
-    text = text.replace(/^##\s+(.*)$/gm, "<h3>$1</h3>");
-    text = text.replace(/^#\s+(.*)$/gm, "<h3>$1</h3>");
-    // Format bold and inline code
-    text = text.replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
-    text = text.replace(/`([^`]+)`/g, "<code>$1</code>");
-    // Format bullet lines
-    text = text.replace(/^[\-\*]\s+(.*)$/gm, "<li>$1</li>");
-    text = text.replace(/(<li>.*<\/li>\n?)+/g, function (m) { return "<ul>" + m + "</ul>"; });
-    // Convert remaining double newlines to paragraphs
-    text = text.replace(/\n{2,}/g, "<br><br>");
-    return text;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+  const STORAGE_KEYS = {
+    conversations: 'fintackle.conversations',
+    messages: 'fintackle.messages.',
+    demoSession: 'fintackle.demo.session',
+    currentConversation: 'fintackle.currentConversation',
+  };
+
+  const SAMPLE_FILES = [
+    { name: 'Q3 close.xlsx', type: 'XLSX', icon: 'table', size: '24 KB', sample: true },
+    { name: 'Q3 ledger.csv', type: 'CSV', icon: 'table', size: '8 KB', sample: true },
+    { name: 'Q3 report.pdf', type: 'PDF', icon: 'file-text', size: '156 KB', sample: true },
+    { name: 'Review notes.docx', type: 'DOCX', icon: 'file-text', size: '42 KB', sample: true },
+    { name: 'Q3.png', type: 'PNG', icon: 'image', size: '312 KB', sample: true },
+    { name: 'Locked report.pdf', type: 'PDF', icon: 'lock', size: '89 KB', sample: true, locked: true },
+  ];
+
+  const EXAMPLE_PROMPTS = [
+    'Compare actual Q3 revenue with plan. Which month drove the variance?',
+    'Current assets are $180,000 and current liabilities are $125,000. What is our working capital?',
+    'Q3 actual revenue was $3.80M in July, $4.20M in August, and $4.60M in September, against $4.00M planned each month. Explain the variance and model Q4 at −5%, 0%, and +5% growth from Q3.',
+    'Review the attached invoice for anomalies and compliance risks.',
+    'Build a portfolio allocation model for a 60/40 equity/bond split with quarterly rebalancing.',
+  ];
+
+  const SPECIALIST_COLORS = {
+    'IDX-01': '#168C70', 'IDX-02': '#0D6652', 'IDX-03': '#A3D9CB',
+    'IDX-04': '#881313', 'IDX-05': '#9A470A', 'IDX-06': '#3E4F56',
+    'IDX-07': '#1B2D35',
+  };
+
+  let supabase = null;
+  let supabaseConfig = null;
+  let currentUser = null;
+  let currentConversationId = null;
+  let conversations = [];
+  let messagesCache = {};
+  let attachments = [];
+  let selectedSampleFiles = new Set();
+  let selectedUploadedFiles = [];
+  let clarificationState = null;
+  let isStreaming = false;
+
+  async function init() {
+    await loadSupabaseConfig();
+    initSupabase();
+    checkDemoSession();
+    bindLoginEvents();
+    bindAppEvents();
+    setupFileDropzone();
+    renderSampleFiles();
+    renderExamples();
+    await loadConversations();
   }
 
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
-  function money(n) { return '$' + Number(n || 0).toFixed(4); }
-  function secs(ms) { return (Number(ms || 0) / 1000).toFixed(2) + ' s'; }
-  function short(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
-  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  const DEMO_EMAIL = 'alex.morgan@example.com';
+  const NETWORK_ERR_PATTERNS = ['networkerror', 'failed to fetch', 'fetch', 'authretryablefetcherror', 'invalid api key'];
 
-  function showView(name) {
-    ['new','run','results','settings'].forEach(function (v) {
-      var main = $('#view-' + v);
-      var tab = $('#tab' + v.charAt(0).toUpperCase() + v.slice(1));
-      if (main) main.classList.toggle('hide', v !== name);
-      if (tab) tab.classList.toggle('on', v === name);
-    });
-    if (name === 'results') renderResults();
+  function isDemoEmail(email) {
+    return String(email || '').toLowerCase() === DEMO_EMAIL;
   }
 
-  function setThresholdOptions(sel, value) {
-    if (!sel) return;
-    var opts = [
-      { v: 0.70, t: "Confidence below 0.70" },
-      { v: 0.80, t: "Confidence below 0.80" },
-      { v: 0.85, t: "Confidence below 0.85" },
-      { v: 0.90, t: "Confidence below 0.90" },
-      { v: 0.95, t: "Confidence below 0.95" },
-      { v: 0.98, t: "Confidence below 0.98" }
-    ];
-    sel.innerHTML = opts.map(function (o) {
-      return "<option value=\"" + o.v + "\"" + (Math.abs(o.v - value) < 0.001 ? " selected" : "") + ">" + o.t + "</option>";
-    }).join("");
+  function isNetworkAuthError(error) {
+    if (!error) return false;
+    const hay = (String(error.message || '') + ' ' + String(error.name || '')).toLowerCase();
+    return NETWORK_ERR_PATTERNS.some(p => hay.includes(p));
+  }
+
+  async function loadSupabaseConfig() {
+    try {
+      const res = await fetch('/api/config');
+      const cfg = await res.json();
+      const url = cfg.supabase_url || cfg.supabaseUrl || '';
+      const key = cfg.supabase_anon_key || cfg.supabaseAnonKey || '';
+      supabaseConfig = { supabase_url: url, supabase_anon_key: key };
+    } catch (e) {
+      console.warn('Could not load Supabase config:', e);
+      supabaseConfig = { supabase_url: '', supabase_anon_key: '' };
+    }
+  }
+
+  function initSupabase() {
+    if (window.supabase && supabaseConfig?.supabase_url && supabaseConfig?.supabase_anon_key) {
+      supabase = window.supabase.createClient(supabaseConfig.supabase_url, supabaseConfig.supabase_anon_key);
+      supabase.auth.onAuthStateChange((event, session) => {
+        if (session?.user) {
+          currentUser = session.user;
+          localStorage.removeItem(STORAGE_KEYS.demoSession);
+          showApp();
+        } else {
+          currentUser = null;
+          showLogin();
+        }
+      });
+    }
+  }
+
+  function checkDemoSession() {
+    const demo = localStorage.getItem(STORAGE_KEYS.demoSession);
+    if (demo) {
+      currentUser = { id: 'demo-user', email: 'alex.morgan@example.com', user_metadata: { full_name: 'Alex Morgan', avatar_url: '' } };
+      showApp();
+    } else if (supabase) {
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session?.user) {
+          currentUser = session.user;
+          showApp();
+        } else {
+          showLogin();
+        }
+      }).catch(showLogin);
+    } else {
+      showLogin();
+    }
+  }
+
+  function clearLoginErrors() {
+    const emailError = $('#loginEmailError');
+    const passError = $('#loginPasswordError');
+    if (emailError) emailError.textContent = '';
+    if (passError) passError.textContent = '';
+    $('#loginEmail').classList.remove('error');
+    $('#loginPassword').classList.remove('error');
+  }
+
+  function enterDemoSession(email) {
+    localStorage.setItem(STORAGE_KEYS.demoSession, JSON.stringify({ email, name: 'Alex Morgan' }));
+    currentUser = { id: 'demo-user', email, user_metadata: { full_name: 'Alex Morgan' } };
+    showApp();
+  }
+
+  function showLogin() {
+    $('#loginView').classList.remove('hide');
+    $('#appView').classList.add('hide');
+    $('#loginEmail').focus();
+  }
+
+  function showApp() {
+    $('#loginView').classList.add('hide');
+    $('#appView').classList.remove('hide');
+    renderConversations();
+    if (!currentConversationId && conversations.length > 0) {
+      selectConversation(conversations[0].id);
+    } else if (!currentConversationId) {
+      newConversation();
+    }
+    updateUserAvatar();
+  }
+
+  function bindLoginEvents() {
+    $('#loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = $('#loginEmail').value.trim();
+      const password = $('#loginPassword').value;
+      const emailError = $('#loginEmailError');
+      const passError = $('#loginPasswordError');
+      const btn = $('#loginBtn');
+      const btnLabel = btn.querySelector('.login-btn-label');
+
+      emailError.textContent = '';
+      passError.textContent = '';
+      $('#loginEmail').classList.remove('error');
+      $('#loginPassword').classList.remove('error');
+
+      let valid = true;
+      if (!email) { emailError.textContent = 'Enter your email address.'; $('#loginEmail').classList.add('error'); valid = false; }
+      if (!password) { passError.textContent = 'Enter your password.'; $('#loginPassword').classList.add('error'); valid = false; }
+      if (!valid) return;
+
+      btn.disabled = true;
+      btnLabel.textContent = 'Signing in…';
+
+      if (supabase) {
+        let error = null;
+        try {
+          const result = await supabase.auth.signInWithPassword({ email, password });
+          error = result?.error || null;
+          if (!error && result?.data?.user) {
+            currentUser = result.data.user;
+            localStorage.removeItem(STORAGE_KEYS.demoSession);
+            showApp();
+            btn.disabled = false;
+            btnLabel.textContent = 'Log in';
+            return;
+          }
+        } catch (authErr) {
+          error = authErr;
+        }
+
+        if (error && (isNetworkAuthError(error) || isDemoEmail(email))) {
+          console.warn('Supabase auth unavailable, using demo session:', error);
+          clearLoginErrors();
+          enterDemoSession(email);
+          btn.disabled = false;
+          btnLabel.textContent = 'Log in';
+          return;
+        }
+
+        if (error) {
+          passError.textContent = error.message || 'Login failed.';
+          $('#loginPassword').classList.add('error');
+          btn.disabled = false;
+          btnLabel.textContent = 'Log in';
+          return;
+        }
+      } else {
+        if (isDemoEmail(email)) {
+          clearLoginErrors();
+          enterDemoSession(email);
+        } else {
+          emailError.textContent = 'Demo only supports ' + DEMO_EMAIL;
+          $('#loginEmail').classList.add('error');
+        }
+        btn.disabled = false;
+        btnLabel.textContent = 'Log in';
+      }
+    });
+
+    $$('.password-toggle').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = $('#' + btn.dataset.target);
+        const isPassword = target.type === 'password';
+        target.type = isPassword ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', isPassword);
+      });
+    });
+  }
+
+  function bindAppEvents() {
+    $('#newChatBtn').addEventListener('click', newConversation);
+    $('#hideHistoryBtn').addEventListener('click', () => {
+      $('#sidebar').classList.toggle('collapsed');
+    });
+    $('#hideAgentBtn').addEventListener('click', () => {
+      $('#inspector').classList.toggle('hide');
+    });
+    $('#attachBtn').addEventListener('click', () => $('#attachmentModal').showModal());
+    $('#attachmentModal').addEventListener('close', () => resetAttachmentModal());
+    $('#fileInput').addEventListener('change', handleFileSelect);
+    $('#attachConfirmBtn').addEventListener('click', confirmAttachments);
+    $('#chatForm').addEventListener('submit', handleSendMessage);
+    $('#chatInput').addEventListener('input', autoResizeTextarea);
+    $('#chatInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        const val = $('#chatInput').value.trim();
+        if (!val && !attachments.length) return;
+        $('#chatForm').dispatchEvent(new Event('submit'));
+      }
+    });
+    $('#exampleBtn').addEventListener('click', toggleExamplePopover);
+    $('#decisionEngine').addEventListener('change', () => {
+      if (currentConversationId) {
+        saveConversationMeta({ decisionEngine: $('#decisionEngine').value });
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#examplePopover') && !e.target.closest('#exampleBtn')) {
+        $('#examplePopover').classList.add('hide');
+      }
+    });
+    $$('.modal-close').forEach(btn => btn.addEventListener('click', () => btn.closest('dialog').close()));
+  }
+
+  function autoResizeTextarea() {
+    const ta = $('#chatInput');
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(ta.scrollHeight, 180) + 'px';
+  }
+
+  function toggleExamplePopover() {
+    const popover = $('#examplePopover');
+    popover.classList.toggle('hide');
+    if (!popover.classList.contains('hide')) {
+      const rect = $('#exampleBtn').getBoundingClientRect();
+      popover.style.left = rect.left + 'px';
+      popover.style.bottom = (window.innerHeight - rect.top + 8) + 'px';
+    }
   }
 
   function renderExamples() {
-    var wrap = $('#examples');
-    if (!wrap) return;
-    wrap.innerHTML = (config.examples || []).map(function (ex, i) {
-      return '<button type="button" data-i="' + i + '">' + esc(ex.label) + '</button>';
-    }).join('');
-    wrap.onclick = function (e) {
-      var b = e.target.closest('button[data-i]');
-      if (!b) return;
-      $('#prompt').value = config.examples[Number(b.getAttribute('data-i'))].prompt;
-    };
-  }
-
-  async function renderRecent() {
-    var runs = await loadRuns();
-    var body = document.querySelector("#recentBody");
-    if (!body) return;
-    if (!runs.length) {
-      body.innerHTML = "<tr><td colspan=\"5\" class=\"meta\">No runs yet.</td></tr>";
-      return;
-    }
-    body.innerHTML = runs.slice(0, 8).map(function (r) {
-      return "<tr>" +
-        "<td><strong>#" + esc(r.id.slice(-4).toUpperCase()) + "</strong></td>" +
-        "<td>" + esc(short(r.prompt, 46)) + "</td>" +
-        "<td>" + (r.subtasks || []).length + "</td>" +
-        "<td>" + money(r.totals && r.totals.cost) + "</td>" +
-        "<td><span class=\"status-badge\">Done</span></td>" +
-      "</tr>";
-    }).join("");
-  }
-
-  function renderModels() {
-    var body = document.querySelector("#modelsBody");
-    if (!body) return;
-    var b = config.benchmarks || {};
-    body.innerHTML = (config.models || []).map(function (m) {
-      return "<tr>" +
-        "<td><strong>" + esc(m.name) + "</strong></td>" +
-        "<td>" + esc(m.provider) + "</td>" +
-        "<td>" + (b.coding && b.coding[m.name] || "—") + "</td>" +
-        "<td>" + (b.extraction && b.extraction[m.name] || "—") + "</td>" +
-        "<td>" + (b.math && b.math[m.name] || "—") + "</td>" +
-        "<td>" + (b.analysis && b.analysis[m.name] || "—") + "</td>" +
-        "<td>" + (b.charting && b.charting[m.name] || "—") + "</td>" +
-        "<td>" + money(m.costPer1k) + "</td>" +
-      "</tr>";
-    }).join("");
-  }
-
-  function renderBenchmarkPanel(category) {
-    var cat = category || 'analysis';
-    var typeNames = { extraction: 'EXTRACTION', math: 'CALCULATION', coding: 'CODE', charting: 'CHART', analysis: 'ANALYSIS' };
-    var badge = $('#benchCategoryBadge');
-    if (badge) {
-      badge.textContent = typeNames[cat] || cat.toUpperCase();
-      badge.className = 'cat-pill cat-' + cat;
-    }
-    var panel = $('#benchmarkPanel');
-    if (!panel) return;
-    var scores = (config.benchmarks || {})[cat] || {};
-    if (!Object.keys(scores).length) {
-      panel.innerHTML = '<div class="meta">No benchmark data for ' + esc(cat) + '.</div>';
-      return;
-    }
-    panel.innerHTML = Object.keys(scores).sort(function (a, b) { return scores[b] - scores[a]; }).map(function (name) {
-      return '<div class="bench-row">' +
-        '<div class="bench-head"><span>' + esc(name) + '</span><span>' + scores[name] + '%</span></div>' +
-        '<div class="bench-track"><div class="bench-fill" style="width:' + scores[name] + '%"></div></div>' +
-      '</div>';
-    }).join('');
-  }
-
-  function renderCostLog(promptText, subtasks, totalCost) {
-    var words = String(promptText || '').trim().split(/\s+/).filter(Boolean).length;
-    var inputTokens = Math.max(45, Math.round(words * 1.45) + subtasks.length * 38);
-    var outputTokens = subtasks.length * 145;
-    var frontierRatePer1k = 0.045;
-    var frontierCost = Math.max(totalCost * 2.45, ((inputTokens + outputTokens) / 1000) * frontierRatePer1k);
-    var actualCost = Math.max(totalCost, 0.0002);
-    var savedPct = frontierCost > actualCost ? Math.round((1 - actualCost / frontierCost) * 100) : 65;
-
-    $('#costLog').innerHTML =
-      '<div class="cost-row"><span>Input / Output Tokens</span><strong>' + inputTokens.toLocaleString() + ' in / ' + outputTokens.toLocaleString() + ' out</strong></div>' +
-      '<div class="cost-row"><span>Drex System One + Routed Cost</span><strong>' + money(actualCost) + '</strong></div>' +
-      '<div class="cost-row"><span>Single Frontier LLM Baseline</span><strong>' + money(frontierCost) + '</strong></div>' +
-      '<div class="cost-row highlight"><span>Estimated Cost Savings</span><strong>' + savedPct + '% lower</strong></div>';
-  }
-
-  function renderGoblinChecklist(prompt, tasks) {
-    $('#fullPromptText').textContent = prompt;
-    $('#subtaskCountBadge').textContent = tasks.length + ' subtasks';
-    var list = $('#goblinChecklist');
-    list.innerHTML = tasks.map(function (t, idx) {
-      var confPct = t.confidence != null ? Math.round(Number(t.confidence) * 100) + '%' : '';
-      return '<div class="subtask-item" data-idx="' + idx + '" data-cat="' + esc(t.category) + '" style="cursor:pointer" title="Click to view live benchmark scores for ' + esc(t.type) + '">' +
-        '<span class="grip">⋮⋮</span>' +
-        '<input type="checkbox" class="todo-chk item-chk">' +
-        '<span class="subtask-label">' + esc(t.label) + '</span>' +
-        '<span class="type-badge type-' + esc(t.type) + '">' + esc(t.type) + '</span>' +
-        '' +
-      '</div>';
-    }).join('');
-
-    list.querySelectorAll('.subtask-item').forEach(function (row) {
-      row.onclick = function (e) {
-        if (e.target.type === 'checkbox') return;
-renderBenchmarkPanel(row.getAttribute('data-cat'));
-};
-});
-list.querySelectorAll('.item-chk').forEach(function (chk) {
-chk.onchange = function () {
-chk.closest('.subtask-item').classList.toggle('checked', chk.checked);
-};
-});
-}
-function renderTaskRows(tasks, highlightIndex) {
-    var body = document.querySelector("#taskRows");
-    if (!body) return;
-    if (!tasks || !tasks.length) {
-      body.innerHTML = "<tr><td colspan=\"8\" class=\"meta\">No sub-tasks.</td></tr>";
-      return;
-    }
-    var html = "";
-    for (var i = 0; i < tasks.length; i++) {
-      var t = tasks[i];
-      var st = t.status || "Queued";
-      var hl = (i === highlightIndex) ? " class=\"hl\"" : "";
-      html += "<tr" + hl + " style=\"cursor:pointer\" data-cat=\"" + esc(t.category) + "\">";
-      html += "<td><strong>" + (i + 1) + "</strong></td>";
-      html += "<td><span class=\"type-badge type-" + esc(t.type) + "\">" + esc(t.type) + "</span></td>";
-      html += "<td><strong>" + esc(t.model || "—") + "</strong></td>";
-      html += "<td>" + (t.confidence != null ? Number(t.confidence).toFixed(2) : "—") + "</td>";
-      html += "<td><span class=\"path-badge\">" + esc(t.path || "—") + "</span></td>";
-      html += "<td><span class=\"status-badge\">" + esc(st) + "</span></td>";
-      html += "<td>" + (t.cost ? money(t.cost) : "$0.0000") + "</td>";
-      html += "<td>" + (t.timeMs ? secs(t.timeMs) : "0.00 s") + "</td>";
-      html += "</tr>";
-    }
-    body.innerHTML = html;
-
-    body.querySelectorAll("tr[data-cat]").forEach(function (tr) {
-      tr.onclick = function () { renderBenchmarkPanel(tr.getAttribute("data-cat")); };
+    $('#exampleList').innerHTML = EXAMPLE_PROMPTS.map(p => `<button role="menuitem">${escapeHtml(p)}</button>`).join('');
+    $$('#exampleList button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        $('#chatInput').value = btn.textContent;
+        autoResizeTextarea();
+        $('#examplePopover').classList.add('hide');
+        $('#chatInput').focus();
+      });
     });
   }
 
-  async function doRun(replayRun) {
-if (running) return;
-var prompt = replayRun ? replayRun.prompt : $('#prompt').value.trim();
-if (!prompt) { $('#prompt').focus(); return; }
-var threshold = replayRun ? replayRun.threshold : Number($('#threshold').value);
-var settings = loadSettings();
-var judgeEnabled = typeof settings.judgeEnabled === 'boolean' ? settings.judgeEnabled : config.defaults.judgeEnabled;
-running = true;
-$('#runBtn').disabled = true;
-$('#downloadBtn').disabled = true;
-$('#replayBtn').disabled = true;
-$('#fallbackNotice').classList.add('hide');
-$('#parallelBox').classList.add('hide');
-$('#drexBadge').textContent = 'Status: Decomposing prompt via Drex Max Finance...';
-$('#answer').textContent = 'Analyzing prompt and generating verified answer…';
-$('#fullPromptText').textContent = prompt;
-$('#goblinChecklist').innerHTML = 'Running Drex Max Finance decomposition...';
-showView('run');
-var drexTasks = [];
-var verifiedAnswerText = '';
-var drexLatencyMs = 0;
-var answerModelName = '';
-try {
-var res = await fetch('/classify', {
-method: 'POST',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ prompt: prompt, threshold: threshold, judgeEnabled: judgeEnabled })
-});
-var drexData = await res.json();
-drexTasks = drexData.tasks || [];
-verifiedAnswerText = drexData.verified_answer || '';
-drexLatencyMs = drexData.latency_ms || 0;
-answerModelName = drexData.answer_model || 'fintackle-synthesizer';
-$('#drexBadge').textContent = 'Status: Complete • Drex Max Finance (' + drexLatencyMs + ' ms)';
-} catch (e) {
-drexTasks = api.decomposePrompt(prompt);
-verifiedAnswerText = 'Start fintackle_server.py in Terminal Tab 1 to enable live Drex Max Finance decomposition and answers.';
-$('#drexBadge').textContent = 'Status: Local Preview Mode';
-}
-renderGoblinChecklist(prompt, drexTasks);
-var staged = drexTasks.map(function (t) {
-return { label: t.label, type: t.type, category: t.category, model: '—', confidence: t.confidence || 0.92, path: '—', status: 'Queued', cost: 0, timeMs: 0 };
-});
-$('#promptSummary').textContent = short(prompt, 62);
-$('#totalCost').textContent = '$0.0000';
-$('#totalTime').textContent = '0.00';
-renderTaskRows(staged, -1);
-renderBenchmarkPanel((drexTasks && drexTasks.category) || 'analysis');
-var totalCost = 0.0001;
-var totalTime = drexLatencyMs;
-for (var i = 0; i < staged.length; i++) {
-renderBenchmarkPanel(staged[i].category);
-staged[i].status = 'Routing';
-renderTaskRows(staged, i);
-await sleep(110);
-var scores = (config.benchmarks || {})[staged[i].category] || {};
-var best = (config.models && config.models) || { name: 'GPT-4.1', costPer1k: 0.002, latencyMs: 420 };
-(config.models || []).forEach(function (m) { if ((scores[m.name] || 0) > (scores[best.name] || 0)) best = m; });
-var conf = staged[i].confidence;
-staged[i].model = conf < threshold ? '3 models' : best.name;
-staged[i].path = conf < threshold ? 'Parallel' : 'Single';
-staged[i].status = 'Running';
-      if (conf < threshold) {
-        var box = document.querySelector("#parallelBox");
-        if (box) {
-          box.classList.remove("hide");
-          document.querySelector("#parallelTitle").textContent = "Parallel Execution Detail (3 Models): " + staged[i].type + " — " + staged[i].label;
-          var ranked = (config.models || []).slice().sort(function (a, b) {
-            return (scores[b.name] || 0) - (scores[a.name] || 0);
-          });
-          var top3 = ranked.slice(0, 3);
-          var roles = [
-            "Candidate A · Primary Domain Solver",
-            "Candidate B · Independent Cross-Verifier",
-            "Candidate C · Fast Quantitative & Logic Check"
-          ];
-          document.querySelector("#candidates").innerHTML = top3.map(function (m, k) {
-            var bScore = scores[m.name] || (92 - k * 4);
-            var isWin = k === 0;
-            return "<div class=\"cand" + (isWin ? " win" : "") + "\">" +
-              "<div class=\"cand-role\">" + roles[k] + "</div><br>" +
-              "<strong>" + esc(m.name) + "</strong> <span class=\"meta\">(" + esc(m.provider || "API") + ")</span><br>" +
-              "<span class=\"meta\">" + esc(staged[i].type) + " benchmark: " + bScore + "%</span><br>" +
-              "<span style=\"display:inline-block;margin-top:6px;font-weight:600;color:" + (isWin ? "#1d4ed8" : "#475569") + "\">" +
-              (isWin ? "★ Judge Rank #1 (Selected)" : "Judge Rank #" + (k + 1)) + "</span>" +
-            "</div>";
-          }).join("");
-          var winnerName = top3 && top3[0] ? top3[0].name : "Gemini 2.5 Pro";
-          document.querySelector("#judgeBox").innerHTML = "<strong>Post-Execution Judge:</strong> Blind-ranked all 3 outputs by financial accuracy & consistency. Winner: <strong>" + esc(winnerName) + "</strong>.";
-          document.querySelector("#sandboxBox").innerHTML = "<strong>Verification Sandbox:</strong> Schema, math & citation checks passed (3/3).";
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>\"/']/g, c => ({'&': '&', '<': '<', '>': '>', '\"': '\"', "'": "'"})[c]);
+  }
+
+  function formatTime(date) {
+    return new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function formatDate(date) {
+    const d = new Date(date);
+    const today = new Date();
+    if (d.toDateString() === today.toDateString()) return 'Today';
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  }
+
+  function updateUserAvatar() {
+    if (currentUser) {
+      const name = currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || 'User';
+      const initials = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+      $('#userAvatarBtn').innerHTML = `<span>${escapeHtml(initials)}</span>`;
+      $$('.user-name').forEach(el => el.textContent = escapeHtml(name));
+    }
+  }
+
+  async function loadConversations() {
+    if (supabase && currentUser && !currentUser.id.startsWith('demo-')) {
+      try {
+        const { data, error } = await supabase
+          .from('conversations')
+          .select('*')
+          .eq('user_id', currentUser.id)
+          .order('updated_at', { ascending: false });
+        if (!error && data) {
+          conversations = data;
+        } else {
+          loadLocalConversations();
         }
+      } catch (e) {
+        loadLocalConversations();
       }
-renderTaskRows(staged, i);
-await sleep(150);
-staged[i].status = conf < threshold ? 'Judged' : 'Done';
-staged[i].timeMs = Math.round((best.latencyMs || 400) * 0.45);
-staged[i].cost = Math.round(((420 / 1000) * (best.costPer1k || 0.002)) * 10000) / 10000;
-totalCost += staged[i].cost;
-totalTime += staged[i].timeMs;
-var chkEl = $('#goblinChecklist').querySelectorAll('.item-chk')[i];
-if (chkEl) {
-chkEl.checked = true;
-chkEl.closest('.subtask-item').classList.add('checked');
-}
-$('#totalCost').textContent = money(totalCost);
-$('#totalTime').textContent = (totalTime / 1000).toFixed(2);
-renderTaskRows(staged, i);
-}
-renderCostLog(prompt, staged, totalCost);
-$('#answerModelTag').textContent = answerModelName ? 'Generated via ' + answerModelName : '';
-$('#answer').innerHTML = formatMarkdown(verifiedAnswerText) || ('Completed ' + staged.length + ' typed financial subtasks.');
-var runRecord = {
-id: 'run_' + Date.now().toString(36),
-createdAt: new Date().toISOString(),
-prompt: prompt,
-threshold: threshold,
-judgeEnabled: judgeEnabled,
-subtasks: staged,
-totals: { cost: totalCost, timeMs: totalTime, frontierCost: totalCost * 2.5, savedPct: 60 }
-};
-currentRun = runRecord;
-var runs = loadRuns();
-runs.unshift(runRecord);
-saveRuns(runs);
-await renderRecent();
-$('#downloadBtn').disabled = false;
-$('#replayBtn').disabled = false;
-running = false;
-$('#runBtn').disabled = false;
-}
-  async function renderResults() {
-    var runs = await loadRuns();
-    var body = document.querySelector("#resultsBody");
-    if (!body) return;
-    if (!runs.length) {
-      body.innerHTML = "<tr><td colspan=\"7\" class=\"meta\">No past runs.</td></tr>";
-      renderComparison([]);
+    } else {
+      loadLocalConversations();
+    }
+    renderConversations();
+  }
+
+  function loadLocalConversations() {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.conversations);
+      conversations = stored ? JSON.parse(stored) : [];
+    } catch { conversations = []; }
+  }
+
+  function saveConversations() {
+    if (supabase && currentUser && !currentUser.id.startsWith('demo-')) {
+      // Supabase handles persistence via RLS
+    } else {
+      localStorage.setItem(STORAGE_KEYS.conversations, JSON.stringify(conversations));
+    }
+  }
+
+  function renderConversations() {
+    const list = $('#conversationsList');
+    if (!conversations.length) {
+      list.innerHTML = '<li class="meta" style="padding: 16px; color: var(--ft-slate); font-size: 12px;">No conversations yet</li>';
       return;
     }
-    body.innerHTML = runs.map(function (r) {
-      var isPar = r.subtasks && r.subtasks.some(function (t) { return t.path === "Parallel"; });
-      return "<tr>" +
-        "<td><strong>#" + esc(r.id.slice(-4).toUpperCase()) + "</strong></td>" +
-        "<td>" + esc(new Date(r.createdAt).toLocaleString()) + "</td>" +
-        "<td>" + esc(short(r.prompt, 52)) + "</td>" +
-        "<td>" + (r.subtasks || []).length + "</td>" +
-        "<td>" + money(r.totals && r.totals.cost) + "</td>" +
-        "<td>" + secs(r.totals && r.totals.timeMs) + "</td>" +
-        "<td><span class=\"path-badge\">" + (isPar ? "Yes" : "No") + "</span></td>" +
-      "</tr>";
-    }).join("");
-    renderComparison(runs);
+    list.innerHTML = conversations.map(conv => `
+      <button class="conversation-item ${conv.id === currentConversationId ? 'active' : ''}"
+              data-id="${escapeHtml(conv.id)}"
+              aria-current="${conv.id === currentConversationId ? 'true' : 'false'}">
+        <svg class="conv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        <span class="conv-title">${escapeHtml(conv.title || 'Untitled')}</span>
+      </button>
+    `).join('');
+    $$('#conversationsList .conversation-item').forEach(btn => {
+      btn.addEventListener('click', () => selectConversation(btn.dataset.id));
+    });
   }
 
-  function renderComparison(runs) {
-    var cmp = api.aggregateComparisons(runs);
-    var max = Math.max.apply(null, cmp.avgCost.concat([0.001])) * 1.25;
-    var w = 640, h = 230, pad = 44, barW = 84, gap = 96;
-    var fills = ["#2563eb", "#94a3b8", "#cbd5e1"];
-    var bars = cmp.labels.map(function (label, i) {
-      var val = cmp.avgCost[i];
-      var bh = (val / max) * (h - pad * 2);
-      var x = pad + i * (barW + gap);
-      var y = h - pad - bh;
-      return "<rect x=\"" + x + "\" y=\"" + y + "\" width=\"" + barW + "\" height=\"" + Math.max(bh, 2) + "\" rx=\"6\" fill=\"" + fills[i] + "\"/>" +
-        "<text x=\"" + (x + barW / 2) + "\" y=\"" + (y - 6) + "\" text-anchor=\"middle\" fill=\"#0f172a\" font-weight=\"600\">" + money(val) + "</text>" +
-        "<text x=\"" + (x + barW / 2) + "\" y=\"" + (h - pad + 18) + "\" text-anchor=\"middle\" fill=\"#334155\">" + esc(label) + "</text>" +
-        "<text x=\"" + (x + barW / 2) + "\" y=\"" + (h - pad + 34) + "\" text-anchor=\"middle\" fill=\"#64748b\">quality " + cmp.quality[i] + "%</text>";
-    }).join("");
-    document.querySelector("#comparisonChart").innerHTML = "<div class=\"tbl\"><svg viewBox=\"0 0 " + w + " " + h + "\" width=\"100%\" style=\"max-width:" + w + "px\" role=\"img\" aria-label=\"Routing comparison\">" +
-      "<line stroke=\"#e2e8f0\" x1=\"" + pad + "\" y1=\"" + (h - pad) + "\" x2=\"" + (w - 10) + "\" y2=\"" + (h - pad) + "\"/>" +
-      bars + "</svg></div>";
+  async function selectConversation(id) {
+    currentConversationId = id;
+    localStorage.setItem(STORAGE_KEYS.currentConversation, id);
+    renderConversations();
+    await loadMessages(id);
+    updateConversationTitle(id);
+    updateInspectorForConversation(id);
   }
 
-  function initSettings() {
-var s = loadSettings();
-setThresholdOptions($('#defaultThreshold'), typeof s.threshold === 'number' ? s.threshold : config.defaults.threshold);
-$('#judgeEnabled').checked = s.judgeEnabled !== false;
-$('#saveSettings').onclick = function () {
-var next = { threshold: Number($('#defaultThreshold').value), judgeEnabled: $('#judgeEnabled').checked };
-saveSettings(next);
-config.defaults = next;
-setThresholdOptions($('#threshold'), next.threshold);
-$('#settingsMsg').textContent = 'Saved.';
-setTimeout(function () { $('#settingsMsg').textContent = ''; }, 1800);
-};
-}
-async function init() {
-  config = await api.getConfig();
-var s = loadSettings();
-setThresholdOptions($('#threshold'), typeof s.threshold === 'number' ? s.threshold : config.defaults.threshold);
-renderExamples();
-await renderRecent();
-renderModels();
-renderBenchmarkPanel('analysis');
-initSettings();
-var toggleBtn = $('#toggleChecklist');
-if (toggleBtn) {
-toggleBtn.onclick = function (e) {
-if (e.target.type === 'checkbox') return;
-var list = $('#goblinChecklist');
-var chev = $('#checklistChev');
-list.classList.toggle('collapsed');
-chev.textContent = list.classList.contains('collapsed') ? '▸' : '▾';
-};
-}
-var parentChk = $('#parentChk');
-if (parentChk) {
-parentChk.onchange = function () {
-$('#goblinChecklist').querySelectorAll('.item-chk').forEach(function (c) {
-c.checked = parentChk.checked;
-c.closest('.subtask-item').classList.toggle('checked', parentChk.checked);
-});
-};
-}
-document.querySelectorAll('.tabs button[data-view]').forEach(function (b) {
-b.addEventListener('click', function () { showView(b.getAttribute('data-view')); });
-});
-$('#runBtn').addEventListener('click', function () { doRun(null); });
-$('#replayBtn').addEventListener('click', function () { if (currentRun) doRun(currentRun); });
-$('#downloadBtn').addEventListener('click', function () {
-  if (!currentRun) return;
-  var blob = new Blob([JSON.stringify(currentRun, null, 2)], { type: 'application/json' });
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = currentRun.id + '.json';
-  a.click();
-  URL.revokeObjectURL(a.href);
-});
-}
-init();
+  function updateConversationTitle(id) {
+    const conv = conversations.find(c => c.id === id);
+    if (conv) {
+      $('#conversationTitle').textContent = conv.title || 'Untitled';
+    }
+  }
+
+  async function loadMessages(conversationId) {
+    if (messagesCache[conversationId]) {
+      renderMessages(messagesCache[conversationId]);
+      return;
+    }
+
+    if (supabase && currentUser && !currentUser.id.startsWith('demo-')) {
+      try {
+        const { data, error } = await supabase
+          .from('messages')
+          .select('*')
+          .eq('conversation_id', conversationId)
+          .order('created_at', { ascending: true });
+        if (!error && data) {
+          messagesCache[conversationId] = data;
+          renderMessages(data);
+          return;
+        }
+      } catch (e) {}
+    }
+
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.messages + conversationId);
+      const messages = stored ? JSON.parse(stored) : [];
+      messagesCache[conversationId] = messages;
+      renderMessages(messages);
+    } catch { renderMessages([]); }
+  }
+
+  function renderMessages(messages) {
+    const container = $('#messagesList');
+    if (!messages.length) {
+      container.innerHTML = `
+        <div class="welcome-state" style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; color: var(--ft-slate); text-align: center; padding: 40px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width: 64px; height: 64px; margin-bottom: 16px; opacity: 0.3;">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+          <h3 style="font-family: var(--ft-font-sans); font-size: 20px; font-weight: 600; color: var(--ft-carbon); margin-bottom: 8px;">Start a conversation</h3>
+          <p style="font-size: 14px; max-width: 320px;">Ask a finance question, paste figures, or attach source files.</p>
+        </div>
+      `;
+      return;
+    }
+    container.innerHTML = messages.map(renderMessage).join('');
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function renderMessage(msg) {
+    const isUser = msg.role === 'user';
+    const time = formatTime(msg.created_at);
+    const attachmentsHtml = msg.attachments?.length ? `
+      <div class="message-attachments">
+        ${msg.attachments.map(a => `
+          <span class="attachment-chip" data-source="${escapeHtml(a.filename)}">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+            ${escapeHtml(a.filename)}
+          </span>
+        `).join('')}
+      </div>
+    ` : '';
+
+    const sourcesHtml = msg.sources?.length ? `
+      <div class="message-sources">
+        ${msg.sources.map(s => `
+          <a class="source-link" data-source="${escapeHtml(s.filename)}" data-location="${escapeHtml(s.location || '')}">
+            Source · ${escapeHtml(s.filename)} ${s.location ? '· ' + escapeHtml(s.location) : ''}
+          </a>
+        `).join('')}
+      </div>
+    ` : '';
+
+    return `
+      <div class="message ${isUser ? 'user' : 'assistant'}" data-id="${escapeHtml(msg.id)}">
+        <div class="message-avatar">${isUser ? 'AM' : 'FT'}</div>
+        <div class="message-content">
+          <div class="message-header">
+            <span class="message-role">${isUser ? 'You' : (msg.agent_name || 'Fintackle')}</span>
+            <span class="message-time">${time}</span>
+          </div>
+          <div class="message-body">${isUser ? escapeHtml(msg.content) : formatMarkdown(msg.content)}</div>
+          ${attachmentsHtml}
+          ${sourcesHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function formatMarkdown(md) {
+    let html = escapeHtml(md || '');
+    html = html.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
+    html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+    html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+    html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+    html = html.replace(/^\|(.+)\|$/gm, (match) => {
+      const cells = match.split('|').slice(1, -1).map(c => c.trim());
+      return '<tr>' + cells.map((c, i) => `<td>${c}</td>`).join('') + '</tr>';
+    });
+    html = html.replace(/(<tr>.*<\/tr>\n?)+/g, '<table>$&</table>');
+    html = html.replace(/\n/g, '<br>');
+    return html;
+  }
+
+  function newConversation() {
+    const id = 'conv_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const title = 'New chat';
+    const conv = { id, title, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+    conversations.unshift(conv);
+    saveConversations();
+    currentConversationId = id;
+    messagesCache[id] = [];
+    renderConversations();
+    selectConversation(id);
+  }
+
+  function saveConversationMeta(meta) {
+    const conv = conversations.find(c => c.id === currentConversationId);
+    if (conv) {
+      Object.assign(conv, meta, { updated_at: new Date().toISOString() });
+      saveConversations();
+    }
+  }
+
+  async function saveMessage(conversationId, message) {
+    if (!messagesCache[conversationId]) messagesCache[conversationId] = [];
+    messagesCache[conversationId].push(message);
+
+    if (supabase && currentUser && !currentUser.id.startsWith('demo-')) {
+      try {
+        await supabase.from('messages').insert({
+          id: message.id,
+          conversation_id: conversationId,
+          user_id: currentUser.id,
+          role: message.role,
+          content: message.content,
+          agent_name: message.agent_name,
+          agent_id: message.agent_id,
+          agent_model: message.agent_model,
+          decision_engine: message.decision_engine,
+          attachments: message.attachments,
+          sources: message.sources,
+          created_at: message.created_at,
+        });
+      } catch (e) { console.warn('Supabase message save failed:', e); }
+    } else {
+      localStorage.setItem(STORAGE_KEYS.messages + conversationId, JSON.stringify(messagesCache[conversationId]));
+    }
+  }
+
+  function handleFileSelect(e) {
+    const files = Array.from(e.target.files);
+    processUploadedFiles(files);
+  }
+
+  function setupFileDropzone() {
+    const dz = $('#fileDropzone');
+    ['dragenter', 'dragover'].forEach(evt => {
+      dz.addEventListener(evt, (e) => { e.preventDefault(); dz.classList.add('drag-active'); });
+    });
+    ['dragleave', 'drop'].forEach(evt => {
+      dz.addEventListener(evt, (e) => { e.preventDefault(); dz.classList.remove('drag-active'); });
+    });
+    dz.addEventListener('drop', (e) => {
+      const files = Array.from(e.dataTransfer.files);
+      processUploadedFiles(files);
+    });
+    dz.addEventListener('click', () => $('#fileInput').click());
+  }
+
+  function processUploadedFiles(files) {
+    const validTypes = ['.xlsx', '.xls', '.csv', '.pdf', '.docx', '.png', '.jpg', '.jpeg'];
+    files.forEach(file => {
+      const ext = file.name.toLowerCase().substring(file.name.lastIndexOf('.'));
+      if (!validTypes.includes(ext)) return;
+      if (selectedUploadedFiles.some(f => f.name === file.name && f.size === file.size)) return;
+      selectedUploadedFiles.push(file);
+    });
+    renderSelectedFiles();
+    updateAttachConfirm();
+  }
+
+  function renderSampleFiles() {
+    const grid = $('#fileGrid');
+    grid.innerHTML = SAMPLE_FILES.map((f, i) => `
+      <label class="sample-file ${f.selected ? 'selected' : ''}" data-index="${i}">
+        <input type="checkbox" ${f.locked ? 'disabled' : ''} ${f.selected ? 'checked' : ''}>
+        <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          ${getFileIcon(f.icon)}
+        </svg>
+        <span class="file-name">${escapeHtml(f.name)}</span>
+        <span class="file-type">${escapeHtml(f.type)}</span>
+      </label>
+    `).join('');
+    $$('#fileGrid .sample-file').forEach(label => {
+      label.addEventListener('click', (e) => {
+        if (e.target.type === 'checkbox') return;
+        const idx = parseInt(label.dataset.index);
+        const file = SAMPLE_FILES[idx];
+        if (file.locked) return;
+        file.selected = !file.selected;
+        label.classList.toggle('selected', file.selected);
+        label.querySelector('input').checked = file.selected;
+        updateAttachConfirm();
+      });
+    });
+  }
+
+  function getFileIcon(type) {
+    switch (type) {
+      case 'table': return '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>';
+      case 'file-text': return '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>';
+      case 'image': return '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>';
+      case 'lock': return '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>';
+    }
+  }
+
+  function renderSelectedFiles() {
+    const container = $('#selectedFiles');
+    const allSelected = [
+      ...SAMPLE_FILES.filter(f => f.selected).map(f => ({ ...f, sample: true })),
+      ...selectedUploadedFiles.map(f => ({ name: f.name, type: f.name.split('.').pop().toUpperCase(), size: formatFileSize(f.size), file: f, sample: false }))
+    ];
+    if (!allSelected.length) { container.classList.add('hide'); return; }
+    container.classList.remove('hide');
+    container.innerHTML = allSelected.map((f, i) => `
+      <div class="selected-file-row">
+        <div class="selected-file-info">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${getFileIcon(getIconType(f.type))}</svg>
+          <span class="name">${escapeHtml(f.name)}</span>
+          <span class="size">${f.size}</span>
+        </div>
+        <button type="button" class="btn-remove" data-idx="${i}" data-sample="${f.sample}" aria-label="Remove ${escapeHtml(f.name)}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+    `).join('');
+    $$('#selectedFiles .btn-remove').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = parseInt(btn.dataset.idx);
+        const sample = btn.dataset.sample === 'true';
+        if (sample) {
+          SAMPLE_FILES[idx].selected = false;
+        } else {
+          selectedUploadedFiles.splice(idx - SAMPLE_FILES.filter(f => f.selected).length, 1);
+        }
+        renderSampleFiles();
+        renderSelectedFiles();
+        updateAttachConfirm();
+      });
+    });
+  }
+
+  function getIconType(type) {
+    if (type === 'XLSX' || type === 'CSV') return 'table';
+    if (type === 'PDF' || type === 'DOCX') return 'file-text';
+    if (type === 'PNG' || type === 'JPG' || type === 'JPEG') return 'image';
+    return 'file-text';
+  }
+
+  function formatFileSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function updateAttachConfirm() {
+    const hasFiles = SAMPLE_FILES.some(f => f.selected) || selectedUploadedFiles.length > 0;
+    $('#attachConfirmBtn').disabled = !hasFiles;
+  }
+
+  function confirmAttachments() {
+    attachments = [
+      ...SAMPLE_FILES.filter(f => f.selected).map(f => ({ filename: f.name, type: f.type, sample: true })),
+      ...selectedUploadedFiles.map(f => ({ filename: f.name, type: f.name.split('.').pop().toUpperCase(), sample: false, file: f })),
+    ];
+    $('#attachmentModal').close();
+    updateAttachmentsUI();
+  }
+
+  function resetAttachmentModal() {
+    SAMPLE_FILES.forEach(f => f.selected = false);
+    selectedUploadedFiles = [];
+    renderSampleFiles();
+    renderSelectedFiles();
+    updateAttachConfirm();
+    $('#fileInput').value = '';
+  }
+
+  function updateAttachmentsUI() {
+    const wrapper = $('#chatInput').closest('.chat-input-wrapper');
+    let chipContainer = wrapper.querySelector('.attached-chips');
+    if (!chipContainer) {
+      chipContainer = document.createElement('div');
+      chipContainer.className = 'attached-chips';
+      chipContainer.style.cssText = 'display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px;';
+      wrapper.insertBefore(chipContainer, $('#chatInput').parentElement);
+    }
+    chipContainer.innerHTML = attachments.map((a, i) => `
+      <span class="attachment-chip" data-idx="${i}">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${getFileIcon(getIconType(a.type))}</svg>
+        ${escapeHtml(a.filename)}
+        <button type="button" class="remove" aria-label="Remove" style="margin-left: 6px; padding: 0; background: none; border: none; color: var(--ft-slate); cursor: pointer;">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </span>
+    `).join('');
+    $$('#chatForm .attachment-chip .remove').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const idx = parseInt(btn.closest('.attachment-chip').dataset.idx);
+        attachments.splice(idx, 1);
+        updateAttachmentsUI();
+      });
+    });
+  }
+
+  async function handleSendMessage(e) {
+    e.preventDefault();
+    if (isStreaming) return;
+
+    const prompt = $('#chatInput').value.trim();
+    if (!prompt && !attachments.length) return;
+
+    const decisionEngine = $('#decisionEngine').value;
+    const threshold = 0.85;
+    const judgeEnabled = true;
+
+    $('#chatInput').value = '';
+    $('#chatInput').style.height = 'auto';
+    $('#sendBtn').disabled = true;
+
+    const userMsg = {
+      id: 'msg_' + Date.now().toString(36),
+      role: 'user',
+      content: prompt,
+      attachments: attachments.map(a => ({ filename: a.filename, type: a.type })),
+      created_at: new Date().toISOString(),
+    };
+    await saveMessage(currentConversationId, userMsg);
+    renderMessages(messagesCache[currentConversationId]);
+    updateAttachmentsUI();
+    attachments = [];
+
+    showTyping(true);
+
+    try {
+      const attachmentData = await Promise.all(attachments.map(async a => {
+        if (a.sample) return { filename: a.filename, type: a.type };
+        return { filename: a.filename, type: a.type, content: await fileToBase64(a.file) };
+      }));
+      const body = { prompt, attachments: attachmentData, decisionEngine, threshold, judgeEnabled };
+      if (clarificationState?.forcedAgentId) {
+        body.forcedAgentId = clarificationState.forcedAgentId;
+      }
+
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      const data = await res.json();
+      showTyping(false);
+
+      if (data.status === 'clarification') {
+        showClarification(data);
+        return;
+      }
+
+      clarificationState = null;
+      $('#clarificationPanel').classList.add('hide');
+
+      const assistantMsg = {
+        id: 'msg_' + Date.now().toString(36),
+        role: 'assistant',
+        content: data.answer,
+        agent_name: data.assigned_agent_name,
+        agent_id: data.assigned_agent,
+        agent_model: data.agent_model,
+        decision_engine: data.decision_engine,
+        sources: data.source_citation ? Object.entries(data.source_citation).map(([k, v]) => ({ filename: k.split(':')[0], location: k, excerpt: v })) : [],
+        created_at: new Date().toISOString(),
+      };
+      await saveMessage(currentConversationId, assistantMsg);
+      renderMessages(messagesCache[currentConversationId]);
+      updateInspector(data);
+      updateConversationTitleFromResponse(data);
+
+    } catch (err) {
+      showTyping(false);
+      console.error('Chat error:', err);
+      const errorMsg = {
+        id: 'msg_' + Date.now().toString(36),
+        role: 'assistant',
+        content: 'Sorry, something went wrong. Please try again.',
+        created_at: new Date().toISOString(),
+      };
+      await saveMessage(currentConversationId, errorMsg);
+      renderMessages(messagesCache[currentConversationId]);
+    } finally {
+      $('#sendBtn').disabled = false;
+      $('#chatInput').focus();
+    }
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function showTyping(show) {
+    const indicator = $('#typingIndicator');
+    if (show) {
+      indicator.classList.remove('hide');
+      $('#messagesContainer').scrollTop = $('#messagesContainer').scrollHeight;
+    } else {
+      indicator.classList.add('hide');
+    }
+  }
+
+  function showClarification(data) {
+    clarificationState = data;
+    $('#clarificationSubtitle').textContent = data.clarification.subtitle;
+    $('#clarificationEngine').textContent = data.decision_engine || 'Drex Max Finance';
+    const options = $('#clarificationOptions');
+    options.innerHTML = data.clarification.options.map((opt, i) => `
+      <label class="clarification-option" data-id="${escapeHtml(opt.id)}">
+        <input type="radio" name="clarification" value="${escapeHtml(opt.id)}" ${i === 0 ? 'checked' : ''}>
+        <span class="opt-name">${escapeHtml(opt.name)}</span>
+        <span class="opt-id">${escapeHtml(opt.id)} · ${(opt.score * 100).toFixed(0)}%</span>
+      </label>
+    `).join('');
+    $$('#clarificationOptions input').forEach(radio => {
+      radio.addEventListener('change', () => {
+        clarificationState.forcedAgentId = radio.value;
+        handleSendMessage(new Event('submit'));
+      });
+    });
+    $('#clarificationPanel').classList.remove('hide');
+    $('#messagesContainer').scrollTop = $('#messagesContainer').scrollHeight;
+  }
+
+  function updateInspector(data) {
+    const agent = data.assigned_agent;
+    const color = SPECIALIST_COLORS[agent] || '#168C70';
+
+    $('#assignedAgent').innerHTML = `
+      <span class="agent-name">${escapeHtml(data.assigned_agent_name)}</span>
+      <span class="agent-id">${escapeHtml(agent)}</span>
+    `;
+    $('#whyAgent').textContent = data.routing_reason || '—';
+    $('#agentModel').textContent = data.agent_model || '—';
+    $('#decisionEngine').value = data.decision_engine || 'Drex Max Finance';
+    renderRoutingSVG(agent);
+  }
+
+  function renderRoutingSVG(activeAgent) {
+    const container = $('#routingSvg');
+    const specialists = [
+      { id: 'IDX-01', name: 'General Financial Query', short: 'General' },
+      { id: 'IDX-02', name: 'Financial Research & Synthesis', short: 'Research' },
+      { id: 'IDX-03', name: 'Financial Data Analyst', short: 'Data Analyst' },
+      { id: 'IDX-04', name: 'Risk & Anomaly Detection', short: 'Risk' },
+      { id: 'IDX-05', name: 'Forecasting & Modeling', short: 'Forecasting' },
+      { id: 'IDX-06', name: 'Valuation & Portfolio', short: 'Valuation' },
+      { id: 'IDX-07', name: 'Personal Finance & Advisory', short: 'Personal' },
+    ];
+
+    const radius = 80;
+    const centerX = 140;
+    const centerY = 100;
+    const centerRadius = 28;
+
+    let svg = `
+      <svg class="routing-svg" viewBox="0 0 280 200" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L6,3 Z" fill="${SPECIALIST_COLORS[activeAgent] || '#0D6652'}" />
+          </marker>
+        </defs>
+        <circle cx="${centerX}" cy="${centerY}" r="${centerRadius}" fill="#F3F7F6" stroke="#D4DFE3" stroke-width="1"/>
+        <text x="${centerX}" y="${centerY + 4}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="600" fill="#0D6652">YOUR PROMPT</text>
+    `;
+
+    specialists.forEach((spec, i) => {
+      const angle = (i / 7) * Math.PI * 2 - Math.PI / 2;
+      const x = centerX + radius * Math.cos(angle);
+      const y = centerY + radius * Math.sin(angle);
+      const color = SPECIALIST_COLORS[spec.id];
+      const isActive = spec.id === activeAgent;
+
+      svg += `
+        <line x1="${centerX + centerRadius * Math.cos(angle)}" y1="${centerY + centerRadius * Math.sin(angle)}"
+              x2="${x - 22 * Math.cos(angle)}" y2="${y - 22 * Math.sin(angle)}"
+              stroke="${isActive ? color : '#D4DFE3'}"
+              stroke-width="${isActive ? 2 : 1}"
+              stroke-dasharray="${isActive ? 'none' : '4,4'}"
+              marker-end="${isActive ? 'url(#arrow)' : 'none'}" />
+        <g class="routing-node ${isActive ? 'active' : ''}" data-id="${spec.id}">
+          <circle cx="${x}" cy="${y}" r="22" fill="#FFFFFF" stroke="${isActive ? color : '#D4DFE3'}" stroke-width="${isActive ? 3 : 1}"/>
+          <text x="${x}" y="${y - 4}" text-anchor="middle" class="node-label" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="${isActive ? '600' : '500'}" fill="${isActive ? color : '#0B1418'}">${escapeHtml(spec.short)}</text>
+          <text x="${x}" y="${y + 10}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" fill="#3E4F56">${escapeHtml(spec.id)}</text>
+        </g>
+      `;
+    });
+
+    svg += '</svg>';
+    container.innerHTML = svg;
+  }
+
+  function updateInspectorForConversation(id) {
+    const messages = messagesCache[id] || [];
+    const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant');
+    if (lastAssistant) {
+      updateInspector({
+        assigned_agent: lastAssistant.agent_id,
+        assigned_agent_name: lastAssistant.agent_name,
+        routing_reason: lastAssistant.routing_reason,
+        agent_model: lastAssistant.agent_model,
+        decision_engine: lastAssistant.decision_engine,
+      });
+      $('#decisionEngine').value = lastAssistant.decision_engine || 'Drex Max Finance';
+    } else {
+      $('#assignedAgent').innerHTML = `
+        <span class="agent-placeholder">Awaiting a prompt</span>
+        <p class="agent-subtext">Once you send a message, your specialist and the reason for the match will appear here.</p>
+      `;
+      $('#whyAgent').textContent = '—';
+      $('#agentModel').textContent = '—';
+      $('#decisionEngine').value = 'Drex Max Finance';
+      renderRoutingSVG(null);
+    }
+  }
+
+  function updateConversationTitleFromResponse(data) {
+    const conv = conversations.find(c => c.id === currentConversationId);
+    if (conv && conv.title === 'New chat') {
+      const title = data.assigned_agent_name ? data.assigned_agent_name + ' · ' + data.prompt?.slice(0, 30) : data.prompt?.slice(0, 40);
+      conv.title = title + (title.length >= 30 ? '…' : '');
+      saveConversations();
+      renderConversations();
+      updateConversationTitle(currentConversationId);
+    }
+  }
+
+  $$('dialog').forEach(d => {
+    d.addEventListener('click', (e) => {
+      if (e.target === d) d.close();
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('.source-link')) {
+      e.preventDefault();
+      const filename = e.target.dataset.source;
+      const location = e.target.dataset.location;
+      openSourceModal(filename, location);
+    }
+    if (e.target.closest('.attachment-chip[data-source]')) {
+      const filename = e.target.closest('.attachment-chip').dataset.source;
+      openSourceModal(filename, '');
+    }
+  });
+
+  function openSourceModal(filename, location) {
+    $('#sourceFilename').textContent = filename;
+    $('#sourceLocation').textContent = location ? location : '';
+    $('#sourceTable').innerHTML = '<div class="meta" style="text-align: center; padding: 40px; color: var(--ft-slate);">Loading excerpt…</div>';
+    $('#sourceModal').showModal();
+
+    fetch(`/api/source?file=${encodeURIComponent(filename)}&location=${encodeURIComponent(location)}`)
+      .then(r => r.json())
+      .then(data => {
+        if (data.table) {
+          let html = '<table class="source-table"><thead><tr>';
+          data.table[0].forEach(h => html += `<th>${escapeHtml(h)}</th>`);
+          html += '</tr></thead><tbody>';
+          data.table.slice(1).forEach(row => {
+            html += '<tr>';
+            row.forEach(c => html += `<td>${escapeHtml(c)}</td>`);
+            html += '</tr>';
+          });
+          html += '</tbody></table>';
+          $('#sourceTable').innerHTML = html;
+        } else {
+          $('#sourceTable').innerHTML = `<div class="meta" style="padding: 20px; color: var(--ft-slate);">${escapeHtml(data.text || 'No excerpt available')}</div>`;
+        }
+      })
+      .catch(() => {
+        $('#sourceTable').innerHTML = '<div class="meta" style="padding: 20px; color: var(--ft-risk);">Failed to load excerpt</div>';
+      });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();

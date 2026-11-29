@@ -1,0 +1,26 @@
+/* Fintackle Brand Design Tokens v1.0 (Finalized) */
+:root {
+  /* Locked Dark Canvas & Core Brand Palette */
+  --ft-carbon:         #0B1418; /* Locked dark canvas, primary ink & app icon */
+  --ft-mint:           #A3D9CB; /* Unified dark-mode FT accent & highlights (12.4:1 on #0B1418) */
+  --ft-sovereign:      #0D6652; /* Core emerald anchor & alt mobile tile */
+  --ft-jade:           #168C70; /* Active light-mode routing & gain state */
+
+  /* Accessible Surfaces & Neutrals */
+  --ft-vault-aaa:      #094A3B; /* 10.2:1 AAA light-mode text accent */
+  --ft-slate:          #3E4F56; /* 8.4:1 metadata, captions & axis ticks */
+  --ft-hairline:       #D4DFE3; /* 1px light structural dividers */
+  --ft-dark-hairline:  #1B2D35; /* 1px dark-mode dividers */
+  --ft-mist:           #F3F7F6; /* Secondary light surface */
+  --ft-white:          #FFFFFF; /* Primary light canvas */
+
+  /* Semantic Financial Status */
+  --ft-gain:           #168C70;
+  --ft-caution:        #9A470A; /* Routing clarification / low confidence */
+  --ft-risk:           #881313; /* Anomaly & fraud alert (IDX-04) */
+
+  /* Typography Stack (IBM Plex Superfamily) */
+  --ft-font-sans:      'IBM Plex Sans', sans-serif;
+  --ft-font-mono:      'IBM Plex Mono', monospace;
+  --ft-font-editorial: 'Newsreader', Georgia, serif;
+}

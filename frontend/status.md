@@ -6,7 +6,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
 - **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, SVG routing visualization, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-11-29 (login split + light-mode workspace port)
+- **Last updated:** 2026-11-30 (Vercel full-stack deployment config)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -30,8 +30,8 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - [ ] Not tested in a real browser with the live backend. Only `node --check` on `app.js` and `mockApi.js` and `py_compile` on `fintackle_server.py`.
 - [ ] Results and Settings views from old wireframe are not yet implemented in the new Figma-ported UI (current UI is single-view chat workspace).
 - [ ] The JEV Spec Document (Google Doc) has not been checked against the build. Export it to `docs/JEV_Spec.md`.
-- [ ] DIFY_KEY_* environment variables are empty in `backend/.env`; Dify agent calls will fail until real keys are provided (falls back to Groq).
-- [ ] All numbers in mock views are simulated until live Dify keys are configured.
+- [x] ~~DIFY_KEY_* environment variables are empty in `backend/.env`~~ — RESOLVED 2026-11-29: `DIFY_KEY_IDX_01`..`IDX_07` + `DIFY_BASE_URL` populated; `backend/fintackle_server.py` maps each specialist 1-to-1 and `execute_dify()` succeeds live (no `[Fallback]`).
+- [ ] All numbers in mock views are simulated until live Dify keys are configured. (Live Dify now wired for IDX-01..07; mock views still use simulated data.)
 - [ ] Groq model names in `config/specialists.json` (e.g., "Kimi K3.1 Pro", "Inkling 2 Small", "DeepSeek V4.1 Flash") don't match actual Groq model IDs; fallback is used. Update to valid Groq models (e.g., "llama-3.3-70b-versatile", "llama-3.1-8b-instant") when ready.
 - [ ] Sample "Quarter-end close" files need to be placed in a `sample_data/` directory for the source excerpt modal to work.
 
@@ -39,7 +39,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 1. Update `config/specialists.json` with valid Groq model IDs (e.g., "llama-3.3-70b-versatile", "llama-3.1-8b-instant")
 2. Create `sample_data/` directory with Q3 close.xlsx, Q3 ledger.csv, Q3 report.pdf, Review notes.docx, Q3.png, Locked report.pdf
-3. Configure real DIFY_KEY_* values in `backend/.env` and test the live backend end-to-end
+3. ~~Configure real DIFY_KEY_* values in `backend/.env` and test the live backend end-to-end~~ — DONE 2026-11-29 (IDX keys wired, live `execute_dify()` verified for IDX-03 and IDX-06).
 4. Open the app in a browser and run the full flow (login → new chat → attach file → send → clarification → response → inspector update)
 5. Compare new chat UI with the Figma PNGs and list any differences
 6. Export the JEV Spec Document to `docs/JEV_Spec.md` and check routing, judge and evaluation rules against `mockApi.js`
@@ -53,6 +53,69 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - Prototype HTML is the layout source of truth until the PNGs can be compared by a human
 
 ## Work log
+
+### 2026-11-30: Vercel full-stack deployment config + serverless compatibility (Kilo Code)
+- `.gitignore`: appended `backend/.env.bak`, `*.env*`, `server.log` (backup creds/logs never committed).
+- `.vercelignore` (new): excludes `venv/`, `.git/`, `agents_legacy/`, `figma_export_legacy/`, `wireframe_legacy/`, `server.log`, `backend/.env`, `backend/.env.bak`, `backend/fintackle.db`, `__pycache__/`.
+- `backend/fintackle_server.py`: `DB_PATH = "/tmp/fintackle.db" if os.environ.get("VERCEL") else os.path.join(BASE_DIR, "fintackle.db")`; `load_dotenv(..., override=False)` so Vercel env vars win and a missing `.env` is ignored. `init_db()` is idempotent (CREATE IF NOT EXISTS + guarded ALTERs), safe on import.
+- `api/index.py` (new): adds `backend/` to `sys.path`, runs `fintackle_server.init_db()`, exposes `handler = fintackle_server.FintackleHandler`.
+- `vercel.json` (new): rewrites `/api/(.*)`→`/api/index.py`, `/health`→`/api/index.py`, `/`→`/frontend/index.html`, `/(.*)`→`/frontend/$1`.
+- `requirements.txt` (new): python-dotenv, httpx, groq, nace-sdk, openpyxl, pymupdf, google-genai.
+- Verified: `py_compile api/index.py backend/fintackle_server.py` OK; `import api.index` → `Vercel handler OK: <class 'fintackle_server.FintackleHandler'>`; `git status` shows NO `.env`/`.env.bak`/`server.log`; local `venv/bin/python -u backend/fintackle_server.py` restarted on `:8080`, `/health` → `{"status":"ok"}`. Not verified: actual Vercel deploy. Not pushed to git.
+
+### 2026-11-29: Strict per-conversation agent lock + attachment-driven decision engine (Kilo Code)
+- `backend/fintackle_server.py`:
+  * New `conversation_locks` SQLite table + in-memory `CONVERSATION_LOCKS` map with `get_conversation_lock()` / `set_conversation_lock()` (created in `init_db`).
+  * `handle_chat`: reads `conversation_id`; `decision_engine = "Gemini decision API" if len(attachments) > 0 else "Drex Max Finance"` (server-enforced). If the thread is already locked (or `forcedAgentId` given), reuses that single `IDX` — bypasses `score_specialists_with_nace` and clarification. Records the lock on turn 1. `decision_engine` now included in both `dry_run` and normal responses (and clarification).
+- `frontend/src/app.js`:
+  * `getLockedAgentForConversation(convId)` (scans `messagesCache` for last assistant `agent_id`, falls back to `conv.locked_agent`).
+  * `handleSendMessage`: sets `body.forcedAgentId` from the lock and sends `conversation_id`; computes `decisionEngine = attachmentData.length > 0 ? 'Gemini decision API' : 'Drex Max Finance'` and syncs `#decisionEngine`; persists `conv.locked_agent` on success.
+  * `updateAttachmentsUI()`: auto-sets `#decisionEngine` from `attachments.length`.
+  * `updateInspectorForConversation()`: shows the locked agent (name via new `SPECIALIST_NAMES`) + routing highlight when switching threads.
+- Verified: `py_compile` OK, `node --check app.js` OK; 2 `dry_run` curls on `conv_test_lock` — Turn 1 (q3.csv) → `IDX-03` / `Gemini decision API`; Turn 2 (no attachment, retirement) → stays `IDX-03` (forced, no switch to IDX-07) / `Drex Max Finance`. Server restarted on `:8080`. Not verified: live browser. Not pushed to git.
+
+### 2026-11-29: Single-specialist fan-out removal + dry_run + frontend attachment/clarification fixes (Kilo Code)
+- `backend/fintackle_server.py`:
+  * `handle_chat`: removed the multi-specialist cross-check loop (`other_specs[:2]` + `judge_candidates_groq`) — now executes ONLY `assigned_agent` (1 specialist, 1 Dify POST per turn). `candidate_results` is always length 1 → `path: Single`, `usedParallel: false`.
+  * `execute_dify`: logs `[DIFY_DISPATCH] specialist=<IDX> prompt_len=<n>` immediately before the single `httpx.stream` POST; still exactly 1 POST, no retries/key fallback.
+  * `handle_chat`: added `dry_run` support — when truthy, scores, picks `assigned_agent`, logs `[DIFY_DRY_RUN] specialist=<IDX> score=<s>`, returns `{status:"dry_run", assigned_agent, assigned_agent_name, routing_reason}` without calling Dify/Groq.
+- `frontend/src/app.js`:
+  * `handleSendMessage`: `judgeEnabled = false`; builds `attachmentData` (with `fileToBase64`) BEFORE `attachments = []` so uploads are actually sent; accepts an `override` ({prompt, attachmentData, forcedAgentId}) for clarification re-sends; guarded by `isStreaming` + disabled `#sendBtn`.
+  * `showClarification(data, pending)`: stores `pendingPrompt`/`pendingAttachments` on `clarificationState`; radio change re-sends that exact prompt+attachments with `forcedAgentId` (no empty `#chatInput`).
+- Verified: `py_compile` OK, `node --check app.js` OK; 3 `dry_run` curls (Q3→IDX-03, DCF→IDX-06, budget→IDX-07) each produced exactly 1 `[DIFY_DRY_RUN]` and **0** `[DIFY_DISPATCH]` (no external Dify calls). Server restarted `venv/bin/python -u backend/fintackle_server.py > server.log 2>&1 < /dev/null` on `:8080`. Not verified: live browser. Not pushed to git.
+
+### 2026-11-29: Routing indicator moved to centered chat card + server restart (Kilo Code)
+- `frontend/index.html`: moved `#typingIndicator` out of `#messagesContainer`/bottom composer into `#chatCanvas` as a centered floating status card (`role="status"`, single pulsing dot + full "Routing & waiting for specialist…" text, unclipped).
+- `frontend/src/style.css`: `.chat-canvas` now `position: relative`; replaced old bottom-bar `.typing-indicator` (3 bouncing dots, clipped) with an absolutely-centered rounded pill (999px radius, hairline border, soft shadow) + `@keyframes typingPulse` emerald dot. Braces balanced (250/250).
+- `frontend/src/app.js`: `showTyping()` now also toggles `aria-hidden` and guards missing node; still shows on `isStreaming` start and hides as soon as the response renders (unchanged call sites).
+- Server: killed `:8080`, restarted `venv/bin/python -u backend/fintackle_server.py > server.log 2>&1 < /dev/null` (banner in `server.log`).
+- Verified: `node --check frontend/src/app.js` OK; CSS braces balanced; `GET /health` → `{"status":"ok"}`. Note: `GET /api/health` returns **404** — the backend exposes the health route at `/health` only (no `/api/health` alias). Not verified: live browser render (no headless browser). Not pushed to git.
+
+### 2026-11-29: Markdown `/`→undefined, title undefined, `####` headings + KaTeX math fixes (Kilo Code)
+- `frontend/src/app.js`:
+  * `escapeHtml()` char class was `[&<>\"/']` which **included `/`** but the map had no `/` key, so the replacer returned `undefined` → `company/business` rendered as `companyundefinedbusiness`. Removed `/` from the class (`/[&<>"']/g`); `/` now preserved.
+  * `updateConversationTitleFromResponse()` used `data.prompt?.slice(...)` but `/api/chat` never returns `prompt`, so titles showed `… · undefined`. Now takes the real `prompt` argument and uses `prompt.trim().slice(0,40)` (falls back to `New chat`); call site passes `prompt`.
+  * `formatMarkdown()`: added `####` → `<h4>` (before `###`), and math support — extracts `$$…$$` (display) and `$…$` (inline) before escaping, then restores via new `renderMath()` using `window.katex.renderToString` (CDN) with a clean `.math-block`/`.math-inline` fallback when KaTeX is unavailable.
+- `frontend/index.html`: added KaTeX 0.16.9 CSS (head) + JS (before `app.js`).
+- Verified: `node --check frontend/src/app.js` passes; isolated formatter test confirms `/` preserved, `#### `→`<h4>`, `$$…$$`/`…$` math extracted (fallback spans), tables intact. Server restarted `venv/bin/python -u backend/fintackle_server.py` on `:8080` (banner in `server.log`, `/health` ok). Not verified: live browser KaTeX render (no headless browser). Not pushed to git.
+
+### 2026-11-29: Chat composer Enter/double-submit + example + routing indicator fixes (Kilo Code)
+- `frontend/src/app.js`:
+  * `isStreaming` flag was declared but never set, so the double-submit guard was dead. Now set `isStreaming = true` at the start of `handleSendMessage` and reset in `finally`.
+  * Enter `keydown` now returns early when `isStreaming`, and dispatches a **cancelable** `submit` event (`new Event('submit', { cancelable: true })`) so `e.preventDefault()` in the submit handler actually applies — no native `GET /?prompt=` reload, no in-flight `fetch` abort / `NetworkError`.
+  * New `updateSendButton()` enables `#sendBtn` only when there is content and not streaming; wired to the `input` event, `updateAttachmentsUI()`, and the send/finally paths.
+  * "Try an example" click now dispatches an `input` event so the send arrow lights up immediately.
+- `frontend/index.html`: typing indicator text changed to "Routing & waiting for specialist…" (shown in the chat stream while `POST /api/chat` waits on Dify).
+- Verified: `node --check frontend/src/app.js` and `frontend/src/mockApi.js` pass. Not verified: live browser render/Enter-key behavior (no headless browser available).
+
+### 2026-11-29: 1-to-1 Dify key mapping per specialist (Kilo Code)
+- `backend/fintackle_server.py`:
+  * `DIFY_KEY_MAP` now maps `IDX-01`→`DIFY_KEY_IDX_01` … `IDX-07`→`DIFY_KEY_IDX_07` (one dedicated Dify app key per specialist).
+  * Added `DIFY_KEY_LEGACY_MAP` (IDX-01/03→EXTRACTION, IDX-02/04→ANALYSIS, IDX-05/06→MATH, IDX-07→CHARTING); `get_dify_key()` reads the dedicated `DIFY_KEY_IDX_XX` first and falls back to the legacy var only when the IDX key is unset/empty. `backend/.env` left untouched (read-only).
+- Verification: `py_compile` OK; server restarted on `:8080` (background, logs → `server.log`).
+  * `POST /api/chat` "Compare actual Q3 revenue with plan from Q3 close.xlsx" → `completed`, `IDX-03`, `agent_model: dify:IDX-03`, **no `[Fallback]`**.
+  * `POST /api/chat` "Calculate WACC and DCF valuation sensitivity for a SaaS company" → `completed`, `IDX-06`, `agent_model: dify:IDX-06`, **no `[Fallback]`** (latency ~132s — Dify app slow but healthy; first attempt's 180s client timeout produced a harmless `BrokenPipeError` in `server.log`).
+  * No Dify HTTP errors logged; all 7 apps not individually exercised — only IDX-03 and IDX-06 paths hit live (both via their dedicated keys). Remaining IDX apps use the same code path with their own `DIFY_KEY_IDX_XX`.
 
 ### 2026-11-29: Dify execution + router scoring/clarification fixes (Kilo Code)
 - `backend/fintackle_server.py`:

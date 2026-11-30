@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./assets/fintackle-tokens.css">
   <link rel="stylesheet" href="./src/style.css?v=21">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
 </head>
 <body>
   <!-- LOGIN VIEW -->
@@ -130,10 +131,10 @@
       </header>
       <div id="messagesContainer" class="messages-container" role="log" aria-live="polite" aria-label="Conversation messages">
         <div id="messagesList" class="messages-list"></div>
-        <div id="typingIndicator" class="typing-indicator hide" aria-hidden="true">
-          <span></span><span></span><span></span>
-          <span class="typing-text">Financial Data Analyst is thinking…</span>
-        </div>
+      </div>
+      <div id="typingIndicator" class="typing-indicator hide" role="status" aria-live="polite">
+        <span class="typing-dot" aria-hidden="true"></span>
+        <span class="typing-text">Routing &amp; waiting for specialist…</span>
       </div>
       <div id="clarificationPanel" class="clarification-panel hide" role="dialog" aria-modal="true" aria-labelledby="clarificationTitle">
         <div class="clarification-card">
@@ -259,6 +260,8 @@
 
   <!-- SUPABASE CLIENT (CDN) -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- KATEX (math rendering) -->
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
   <script src="./src/app.js?v=21"></script>
 </body>
 </html>

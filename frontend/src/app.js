@@ -34,6 +34,16 @@
     'IDX-07': '#1B2D35',
   };
 
+  const SPECIALIST_NAMES = {
+    'IDX-01': 'General Financial Query',
+    'IDX-02': 'Financial Research & Synthesis',
+    'IDX-03': 'Financial Data Analyst',
+    'IDX-04': 'Risk & Anomaly Detection',
+    'IDX-05': 'Forecasting & Modeling',
+    'IDX-06': 'Valuation & Portfolio',
+    'IDX-07': 'Personal Finance & Advisory',
+  };
+
   let supabase = null;
   let supabaseConfig = null;
   let currentUser = null;
@@ -244,13 +254,14 @@
     $('#fileInput').addEventListener('change', handleFileSelect);
     $('#attachConfirmBtn').addEventListener('click', confirmAttachments);
     $('#chatForm').addEventListener('submit', handleSendMessage);
-    $('#chatInput').addEventListener('input', autoResizeTextarea);
+    $('#chatInput').addEventListener('input', () => { autoResizeTextarea(); updateSendButton(); });
     $('#chatInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
+        if (isStreaming) return;
         const val = $('#chatInput').value.trim();
         if (!val && !attachments.length) return;
-        $('#chatForm').dispatchEvent(new Event('submit'));
+        $('#chatForm').dispatchEvent(new Event('submit', { cancelable: true }));
       }
     });
     $('#exampleBtn').addEventListener('click', toggleExamplePopover);
@@ -273,6 +284,11 @@
     ta.style.height = Math.min(ta.scrollHeight, 180) + 'px';
   }
 
+  function updateSendButton() {
+    const hasContent = $('#chatInput').value.trim().length > 0 || attachments.length > 0;
+    $('#sendBtn').disabled = isStreaming || !hasContent;
+  }
+
   function toggleExamplePopover() {
     const popover = $('#examplePopover');
     popover.classList.toggle('hide');
@@ -288,7 +304,7 @@
     $$('#exampleList button').forEach(btn => {
       btn.addEventListener('click', () => {
         $('#chatInput').value = btn.textContent;
-        autoResizeTextarea();
+        $('#chatInput').dispatchEvent(new Event('input'));
         $('#examplePopover').classList.add('hide');
         $('#chatInput').focus();
       });
@@ -296,7 +312,7 @@
   }
 
   function escapeHtml(s) {
-    return String(s).replace(/[&<>\"/']/g, c => ({'&': '&', '<': '<', '>': '>', '\"': '\"', "'": "'"})[c]);
+    return String(s).replace(/[&<>"']/g, c => ({'&': '&', '<': '<', '>': '>', '"': '"', "'": "'"})[c]);
   }
 
   function formatTime(date) {
@@ -483,12 +499,34 @@
     `;
   }
 
+  function renderMath(tex, display) {
+    if (window.katex) {
+      try {
+        return window.katex.renderToString(tex, { displayMode: display, throwOnError: false });
+      } catch (e) { /* fall through to plain rendering */ }
+    }
+    return `<span class="${display ? 'math-block' : 'math-inline'}">${escapeHtml(tex)}</span>`;
+  }
+
   function formatMarkdown(md) {
-    let html = escapeHtml(md || '');
+    const math = [];
+    let text = String(md || '');
+    text = text.replace(/\$\$([\s\S]+?)\$\$/g, (m, tex) => {
+      const token = `\u0000KTX${math.length}\u0000`;
+      math.push({ tex, display: true, token });
+      return token;
+    }).replace(/\$([^$\n]+?)\$/g, (m, tex) => {
+      const token = `\u0000KTX${math.length}\u0000`;
+      math.push({ tex, display: false, token });
+      return token;
+    });
+
+    let html = escapeHtml(text);
     html = html.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
     html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
     html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    html = html.replace(/^#### (.+)$/gm, '<h4>$1</h4>');
     html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
     html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
     html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
@@ -498,6 +536,7 @@
     });
     html = html.replace(/(<tr>.*<\/tr>\n?)+/g, '<table>$&</table>');
     html = html.replace(/\n/g, '<br>');
+    html = html.replace(/\u0000KTX(\d+)\u0000/g, (m, i) => renderMath(math[i].tex, math[i].display));
     return html;
   }
 
@@ -713,45 +752,78 @@
         updateAttachmentsUI();
       });
     });
+    updateSendButton();
+    $('#decisionEngine').value = attachments.length > 0 ? 'Gemini decision API' : 'Drex Max Finance';
   }
 
-  async function handleSendMessage(e) {
-    e.preventDefault();
+  function getLockedAgentForConversation(convId) {
+    if (!convId) return null;
+    const msgs = messagesCache[convId] || [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i] && msgs[i].role === 'assistant' && msgs[i].agent_id) return msgs[i].agent_id;
+    }
+    const conv = conversations.find(c => c.id === convId);
+    if (conv && conv.locked_agent) return conv.locked_agent;
+    return null;
+  }
+
+  async function handleSendMessage(e, override) {
+    if (e && e.preventDefault) e.preventDefault();
     if (isStreaming) return;
 
-    const prompt = $('#chatInput').value.trim();
-    if (!prompt && !attachments.length) return;
+    const lockedAgentId = getLockedAgentForConversation(currentConversationId);
+    const forcedAgentId = (override && override.forcedAgentId) || (clarificationState && clarificationState.forcedAgentId) || lockedAgentId || null;
+    const prompt = String((override && override.prompt != null) ? override.prompt : $('#chatInput').value).trim();
+    const overrideAttachments = override && override.attachmentData;
+    const hasAttachments = overrideAttachments ? overrideAttachments.length > 0 : attachments.length > 0;
+    if (!prompt && !hasAttachments) return;
 
-    const decisionEngine = $('#decisionEngine').value;
     const threshold = 0.85;
-    const judgeEnabled = true;
+    const judgeEnabled = false;
 
-    $('#chatInput').value = '';
-    $('#chatInput').style.height = 'auto';
+    isStreaming = true;
     $('#sendBtn').disabled = true;
+
+    // Build the attachment payload BEFORE clearing attachments (fixes empty-send wipe).
+    let attachmentData;
+    if (overrideAttachments) {
+      attachmentData = overrideAttachments;
+    } else {
+      attachmentData = await Promise.all(attachments.map(async a => {
+        if (a.sample) return { filename: a.filename, type: a.type };
+        return { filename: a.filename, type: a.type, content: await fileToBase64(a.file) };
+      }));
+    }
+
+    const decisionEngine = attachmentData.length > 0 ? 'Gemini decision API' : 'Drex Max Finance';
+    $('#decisionEngine').value = decisionEngine;
+
+    if (!override) {
+      $('#chatInput').value = '';
+      $('#chatInput').style.height = 'auto';
+      updateSendButton();
+    }
 
     const userMsg = {
       id: 'msg_' + Date.now().toString(36),
       role: 'user',
       content: prompt,
-      attachments: attachments.map(a => ({ filename: a.filename, type: a.type })),
+      attachments: attachmentData.map(a => ({ filename: a.filename, type: a.type })),
       created_at: new Date().toISOString(),
     };
     await saveMessage(currentConversationId, userMsg);
     renderMessages(messagesCache[currentConversationId]);
-    updateAttachmentsUI();
-    attachments = [];
+    if (!override) {
+      updateAttachmentsUI();
+      attachments = [];
+    }
 
     showTyping(true);
 
     try {
-      const attachmentData = await Promise.all(attachments.map(async a => {
-        if (a.sample) return { filename: a.filename, type: a.type };
-        return { filename: a.filename, type: a.type, content: await fileToBase64(a.file) };
-      }));
-      const body = { prompt, attachments: attachmentData, decisionEngine, threshold, judgeEnabled };
-      if (clarificationState?.forcedAgentId) {
-        body.forcedAgentId = clarificationState.forcedAgentId;
+      const body = { prompt, attachments: attachmentData, decisionEngine, threshold, judgeEnabled, conversation_id: currentConversationId };
+      if (forcedAgentId) {
+        body.forcedAgentId = forcedAgentId;
       }
 
       const res = await fetch('/api/chat', {
@@ -764,7 +836,7 @@
       showTyping(false);
 
       if (data.status === 'clarification') {
-        showClarification(data);
+        showClarification(data, { prompt, attachmentData });
         return;
       }
 
@@ -784,8 +856,12 @@
       };
       await saveMessage(currentConversationId, assistantMsg);
       renderMessages(messagesCache[currentConversationId]);
+      if (data.assigned_agent) {
+        const conv = conversations.find(c => c.id === currentConversationId);
+        if (conv) { conv.locked_agent = data.assigned_agent; saveConversations(); }
+      }
       updateInspector(data);
-      updateConversationTitleFromResponse(data);
+      updateConversationTitleFromResponse(data, prompt);
 
     } catch (err) {
       showTyping(false);
@@ -799,7 +875,9 @@
       await saveMessage(currentConversationId, errorMsg);
       renderMessages(messagesCache[currentConversationId]);
     } finally {
+      isStreaming = false;
       $('#sendBtn').disabled = false;
+      updateSendButton();
       $('#chatInput').focus();
     }
   }
@@ -815,16 +893,21 @@
 
   function showTyping(show) {
     const indicator = $('#typingIndicator');
+    if (!indicator) return;
     if (show) {
       indicator.classList.remove('hide');
+      indicator.setAttribute('aria-hidden', 'false');
       $('#messagesContainer').scrollTop = $('#messagesContainer').scrollHeight;
     } else {
       indicator.classList.add('hide');
+      indicator.setAttribute('aria-hidden', 'true');
     }
   }
 
-  function showClarification(data) {
+  function showClarification(data, pending) {
     clarificationState = data;
+    clarificationState.pendingPrompt = (pending && pending.prompt) || '';
+    clarificationState.pendingAttachments = (pending && pending.attachmentData) || [];
     $('#clarificationSubtitle').textContent = data.clarification.subtitle;
     $('#clarificationEngine').textContent = data.decision_engine || 'Drex Max Finance';
     const options = $('#clarificationOptions');
@@ -837,8 +920,14 @@
     `).join('');
     $$('#clarificationOptions input').forEach(radio => {
       radio.addEventListener('change', () => {
-        clarificationState.forcedAgentId = radio.value;
-        handleSendMessage(new Event('submit'));
+        const pendingPrompt = clarificationState.pendingPrompt;
+        const pendingAttachments = clarificationState.pendingAttachments;
+        $('#clarificationPanel').classList.add('hide');
+        handleSendMessage(new Event('submit'), {
+          prompt: pendingPrompt,
+          attachmentData: pendingAttachments,
+          forcedAgentId: radio.value,
+        });
       });
     });
     $('#clarificationPanel').classList.remove('hide');
@@ -916,15 +1005,19 @@
   function updateInspectorForConversation(id) {
     const messages = messagesCache[id] || [];
     const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant');
-    if (lastAssistant) {
+    const conv = conversations.find(c => c.id === id);
+    const lockedAgent = getLockedAgentForConversation(id);
+    if (lastAssistant || lockedAgent) {
+      const agentId = (lastAssistant && lastAssistant.agent_id) || lockedAgent;
+      const agentName = (lastAssistant && lastAssistant.agent_name) || (SPECIALIST_NAMES[agentId]) || agentId;
       updateInspector({
-        assigned_agent: lastAssistant.agent_id,
-        assigned_agent_name: lastAssistant.agent_name,
-        routing_reason: lastAssistant.routing_reason,
-        agent_model: lastAssistant.agent_model,
-        decision_engine: lastAssistant.decision_engine,
+        assigned_agent: agentId,
+        assigned_agent_name: agentName,
+        routing_reason: (lastAssistant && lastAssistant.routing_reason) || 'Locked specialist for this conversation',
+        agent_model: (lastAssistant && lastAssistant.agent_model) || '—',
+        decision_engine: (lastAssistant && lastAssistant.decision_engine) || 'Drex Max Finance',
       });
-      $('#decisionEngine').value = lastAssistant.decision_engine || 'Drex Max Finance';
+      $('#decisionEngine').value = (lastAssistant && lastAssistant.decision_engine) || (conv && conv.decision_engine) || 'Drex Max Finance';
     } else {
       $('#assignedAgent').innerHTML = `
         <span class="agent-placeholder">Awaiting a prompt</span>
@@ -937,11 +1030,12 @@
     }
   }
 
-  function updateConversationTitleFromResponse(data) {
+  function updateConversationTitleFromResponse(data, prompt) {
     const conv = conversations.find(c => c.id === currentConversationId);
     if (conv && conv.title === 'New chat') {
-      const title = data.assigned_agent_name ? data.assigned_agent_name + ' · ' + data.prompt?.slice(0, 30) : data.prompt?.slice(0, 40);
-      conv.title = title + (title.length >= 30 ? '…' : '');
+      const snippet = String(prompt || '').trim().slice(0, 40) || 'New chat';
+      const title = data.assigned_agent_name ? data.assigned_agent_name + ' · ' + snippet : snippet;
+      conv.title = title + (title.length >= 40 ? '…' : '');
       saveConversations();
       renderConversations();
       updateConversationTitle(currentConversationId);

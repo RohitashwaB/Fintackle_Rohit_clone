@@ -227,3 +227,8 @@ frontend/dist/
 backend/.env
 backend/fintackle.db
 Frontend /
+
+# Deployment secrets & logs
+backend/.env.bak
+*.env*
+server.log

@@ -1,0 +1,7 @@
+python-dotenv
+httpx
+groq
+nace-sdk
+openpyxl
+pymupdf
+google-genai

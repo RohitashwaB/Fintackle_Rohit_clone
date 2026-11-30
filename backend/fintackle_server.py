@@ -20,9 +20,9 @@ import httpx
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "frontend"))
 CONFIG_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "config"))
-DB_PATH = os.path.join(BASE_DIR, "fintackle.db")
+DB_PATH = "/tmp/fintackle.db" if os.environ.get("VERCEL") else os.path.join(BASE_DIR, "fintackle.db")
 
-load_dotenv(os.path.join(BASE_DIR, ".env"), override=True)
+load_dotenv(os.path.join(BASE_DIR, ".env"), override=False)
 
 DIFY_BASE_URL = os.getenv("DIFY_BASE_URL", "https://api.dify.ai/v1").rstrip("/")
 NACE_API_KEY = os.getenv("NACE_API_KEY", "")
@@ -55,8 +55,19 @@ SPECIALIST_IDS = [s["id"] for s in SPECIALISTS]
 
 SPECIALIST_KEYWORDS = {s["id"]: [k.lower() for k in s.get("keywords", [])] for s in SPECIALISTS}
 
-# Map each specialist to its configured Dify app key (env var name).
+# Map each specialist to its dedicated Dify app key (env var name).
 DIFY_KEY_MAP = {
+    "IDX-01": "DIFY_KEY_IDX_01",
+    "IDX-02": "DIFY_KEY_IDX_02",
+    "IDX-03": "DIFY_KEY_IDX_03",
+    "IDX-04": "DIFY_KEY_IDX_04",
+    "IDX-05": "DIFY_KEY_IDX_05",
+    "IDX-06": "DIFY_KEY_IDX_06",
+    "IDX-07": "DIFY_KEY_IDX_07",
+}
+
+# Legacy fallback used only when the dedicated DIFY_KEY_IDX_XX is unset/empty.
+DIFY_KEY_LEGACY_MAP = {
     "IDX-01": "DIFY_KEY_EXTRACTION",
     "IDX-02": "DIFY_KEY_ANALYSIS",
     "IDX-03": "DIFY_KEY_EXTRACTION",
@@ -70,7 +81,12 @@ def get_dify_key(spec_id):
     var = DIFY_KEY_MAP.get(spec_id)
     if not var:
         return None
-    return os.getenv(var, "") or None
+    key = os.getenv(var, "")
+    if not key:
+        legacy_var = DIFY_KEY_LEGACY_MAP.get(spec_id)
+        if legacy_var:
+            key = os.getenv(legacy_var, "")
+    return key or None
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -105,8 +121,50 @@ def init_db():
         conn.execute("ALTER TABLE runs ADD COLUMN decision_engine TEXT")
     if "source_citation" not in columns:
         conn.execute("ALTER TABLE runs ADD COLUMN source_citation TEXT")
+    conn.execute("""CREATE TABLE IF NOT EXISTS conversation_locks (
+        conversation_id TEXT PRIMARY KEY,
+        assigned_agent TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    )""")
     conn.commit()
     conn.close()
+
+CONVERSATION_LOCKS = {}
+
+def get_conversation_lock(conversation_id):
+    if not conversation_id:
+        return None
+    if conversation_id in CONVERSATION_LOCKS:
+        return CONVERSATION_LOCKS[conversation_id]
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        row = conn.execute(
+            "SELECT assigned_agent FROM conversation_locks WHERE conversation_id = ?",
+            (conversation_id,),
+        ).fetchone()
+        conn.close()
+        if row:
+            CONVERSATION_LOCKS[conversation_id] = row[0]
+            return row[0]
+    except Exception as e:
+        print(f"get_conversation_lock error: {e}")
+    return None
+
+def set_conversation_lock(conversation_id, spec_id):
+    if not conversation_id or not spec_id:
+        return
+    CONVERSATION_LOCKS[conversation_id] = spec_id
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        conn.execute(
+            "INSERT INTO conversation_locks (conversation_id, assigned_agent, created_at) VALUES (?, ?, ?) "
+            "ON CONFLICT(conversation_id) DO UPDATE SET assigned_agent = excluded.assigned_agent",
+            (conversation_id, spec_id, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f"set_conversation_lock error: {e}")
 
 def save_run(run_record):
     user_id = run_record.get("user_id") or "default"
@@ -286,6 +344,7 @@ def execute_dify(spec, prompt, attachments_text):
         "response_mode": "streaming",
         "user": "fintackle-user",
     }
+    print(f"[DIFY_DISPATCH] specialist={spec['id']} prompt_len={len(prompt)}")
     try:
         collected = []
         with httpx.stream("POST", url, json=payload, headers=headers, timeout=60) as resp:
@@ -499,10 +558,12 @@ class FintackleHandler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(content_length).decode("utf-8"))
         user_prompt = body.get("prompt", "")
         attachments = body.get("attachments", [])
-        decision_engine = body.get("decisionEngine", "Drex Max Finance")
+        conversation_id = body.get("conversation_id")
+        decision_engine = "Gemini decision API" if len(attachments) > 0 else "Drex Max Finance"
         forced_agent_id = body.get("forcedAgentId")
         threshold = float(body.get("threshold", 0.85))
         judge_enabled = bool(body.get("judgeEnabled", True))
+        dry_run = bool(body.get("dry_run", False))
 
         start_time = time.perf_counter()
 
@@ -514,17 +575,32 @@ class FintackleHandler(BaseHTTPRequestHandler):
 
         citations = build_citation_map(attachments)
 
-        scores = score_specialists_with_nace(user_prompt, attachments_text, decision_engine)
-
-        scored_specs = [(spec, scores.get(spec["id"], 0)) for spec in SPECIALISTS]
-        scored_specs.sort(key=lambda x: x[1], reverse=True)
-
-        top_spec, top_score = scored_specs[0]
-        second_spec, second_score = scored_specs[1] if len(scored_specs) > 1 else (None, 0)
+        locked_agent_id = get_conversation_lock(conversation_id) if conversation_id else None
+        forced_agent_id = forced_agent_id or locked_agent_id
 
         clarification = None
-        if forced_agent_id is None and second_spec:
-            if top_score >= 0.72 and second_score >= 0.72 and (top_score - second_score) < 0.08:
+        if forced_agent_id:
+            forced = next((s for s in SPECIALISTS if s["id"] == forced_agent_id), None)
+            if forced:
+                top_spec = forced
+                top_score = 1.0
+                scores = {s["id"]: (1.0 if s["id"] == forced_agent_id else 0.0) for s in SPECIALISTS}
+                scored_specs = sorted(
+                    ((s, scores[s["id"]]) for s in SPECIALISTS),
+                    key=lambda x: x[1], reverse=True,
+                )
+            else:
+                forced_agent_id = None
+
+        if not forced_agent_id:
+            scores = score_specialists_with_nace(user_prompt, attachments_text, decision_engine)
+            scored_specs = [(spec, scores.get(spec["id"], 0)) for spec in SPECIALISTS]
+            scored_specs.sort(key=lambda x: x[1], reverse=True)
+
+            top_spec, top_score = scored_specs[0]
+            second_spec, second_score = scored_specs[1] if len(scored_specs) > 1 else (None, 0)
+
+            if second_spec and top_score >= 0.72 and second_score >= 0.72 and (top_score - second_score) < 0.08:
                 clarification = {
                     "question": "Which task should lead?",
                     "subtitle": f"Both {top_spec['name']} ({top_score:.2f}) and {second_spec['name']} ({second_score:.2f}) are strong matches.",
@@ -537,19 +613,28 @@ class FintackleHandler(BaseHTTPRequestHandler):
                     "status": "clarification",
                     "clarification": clarification,
                     "scores": {s["id"]: sc for s, sc in scored_specs},
+                    "decision_engine": decision_engine,
                     "latency_ms": round((time.perf_counter() - start_time) * 1000, 2),
                 }
                 self._send_json(response_data)
                 return
 
-        if forced_agent_id:
-            forced = next((s for s in SPECIALISTS if s["id"] == forced_agent_id), None)
-            if forced:
-                top_spec = forced
-                top_score = scores.get(forced_agent_id, 1.0)
-
         assigned_agent = top_spec
         routing_reason = f"Top score: {top_score:.2f} for {top_spec['name']}" + (f" (forced)" if forced_agent_id else "")
+
+        if conversation_id and not locked_agent_id:
+            set_conversation_lock(conversation_id, assigned_agent["id"])
+
+        if dry_run:
+            print(f"[DIFY_DRY_RUN] specialist={assigned_agent['id']} score={top_score:.2f}")
+            self._send_json({
+                "status": "dry_run",
+                "assigned_agent": assigned_agent["id"],
+                "assigned_agent_name": assigned_agent["name"],
+                "routing_reason": routing_reason,
+                "decision_engine": decision_engine,
+            })
+            return
 
         candidate_results = []
         primary_result = execute_specialist(assigned_agent, user_prompt, attachments_text, citations, groq_client)
@@ -559,27 +644,6 @@ class FintackleHandler(BaseHTTPRequestHandler):
             "model": primary_result["model"],
             "answer": primary_result["answer"],
         })
-
-        if groq_client and judge_enabled:
-            other_specs = [s for s in SPECIALISTS if s["id"] != assigned_agent["id"]]
-            random.shuffle(other_specs)
-            for i, spec in enumerate(other_specs[:2]):
-                res = execute_specialist(spec, user_prompt, attachments_text, citations, groq_client)
-                candidate_results.append({
-                    "label": f"Candidate {chr(66+i)} - Cross-check",
-                    "agent": spec["name"],
-                    "model": res["model"],
-                    "answer": res["answer"],
-                })
-
-            winner = judge_candidates_groq(user_prompt, [
-                {"model": c["model"], "answer": c["answer"]} for c in candidate_results
-            ], groq_client)
-            if winner:
-                for c in candidate_results:
-                    if c["model"] == winner["model"] and c["answer"] == winner["answer"]:
-                        primary_result = {"model": winner["model"], "answer": winner["answer"], "cost": 0.001}
-                        break
 
         final_answer = primary_result["answer"]
         source_citation = json.dumps(citations)

@@ -67,7 +67,7 @@ html, body { height: 100%; font-family: var(--ft-font-sans); background: var(--f
   "sidebar chat inspector"
   "sidebar input inspector"; }
 .sidebar { grid-area: sidebar; background: var(--ft-mist); border-right: 1px solid var(--ft-hairline); display: flex; flex-direction: column; overflow: hidden; }
-.chat-canvas { grid-area: chat; background: #FFFFFF; display: flex; flex-direction: column; overflow: hidden; }
+.chat-canvas { grid-area: chat; background: #FFFFFF; display: flex; flex-direction: column; overflow: hidden; position: relative; }
 .inspector { grid-area: inspector; background: #FFFFFF; border-left: 1px solid var(--ft-hairline); padding: 24px; overflow-y: auto; }
 
 /* ===== SIDEBAR ===== */
@@ -139,10 +139,10 @@ html, body { height: 100%; font-family: var(--ft-font-sans); background: var(--f
 .attachment-chip .icon { width: 14px; height: 14px; color: var(--ft-sovereign); }
 .source-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ft-sovereign); text-decoration: none; border-bottom: 1px dashed var(--ft-sovereign); cursor: pointer; margin-top: 8px; }
 .source-link:hover { color: var(--ft-carbon); border-bottom-style: solid; }
-.typing-indicator { display: flex; align-items: center; gap: 8px; padding: 16px 24px; color: var(--ft-slate); font-size: 13px; }
-.typing-indicator span { width: 6px; height: 6px; border-radius: 50%; background: var(--ft-sovereign); animation: bounce 1.4s infinite ease-in-out both; }
-.typing-indicator span:nth-child(1) { animation-delay: -0.32s; }
-.typing-indicator span:nth-child(2) { animation-delay: -0.16s; }
+.typing-indicator { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px; background: #FFFFFF; border: 1px solid var(--ft-hairline); border-radius: 999px; box-shadow: 0 8px 28px rgba(11, 20, 24, 0.10); color: var(--ft-carbon); font-size: 13px; font-weight: 500; white-space: nowrap; z-index: 20; pointer-events: none; }
+.typing-indicator .typing-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ft-sovereign); flex-shrink: 0; animation: typingPulse 1.4s infinite ease-out; }
+.typing-indicator .typing-text { color: var(--ft-slate); font-weight: 500; }
+@keyframes typingPulse { 0% { box-shadow: 0 0 0 0 rgba(13, 102, 82, 0.45); } 70% { box-shadow: 0 0 0 10px rgba(13, 102, 82, 0); } 100% { box-shadow: 0 0 0 0 rgba(13, 102, 82, 0); } }
 @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
 
 /* ===== CLARIFICATION PANEL ===== */

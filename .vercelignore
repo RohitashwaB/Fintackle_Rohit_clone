@@ -1,0 +1,10 @@
+venv/
+.git/
+agents_legacy/
+figma_export_legacy/
+wireframe_legacy/
+server.log
+backend/.env
+backend/.env.bak
+backend/fintackle.db
+__pycache__/

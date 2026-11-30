@@ -6,7 +6,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
 - **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, SVG routing visualization, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-11-30 (Vercel static via public/ + API-only rewrites)
+- **Last updated:** 2026-11-30 (Vercel _path routing + /api/health)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -53,6 +53,12 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - Prototype HTML is the layout source of truth until the PNGs can be compared by a human
 
 ## Work log
+
+### 2026-11-30: Vercel path passing via _path query + /api/health (Kilo Code)
+- `vercel.json`: rewrites now pass the matched endpoint through a `_path` query param so Vercel CLI 66 can't drop it — `/api/(.*)`→`/api/index.py?_path=/api/$1`, `/health`→`/api/index.py?_path=/health`.
+- `backend/fintackle_server.py` `_request_path()`: parses `urlsplit(self.path)` and returns `_path` query value first, then headers (`x-vercel-original-path`, `x-matched-path`, `x-forwarded-uri`, `x-invoke-path`), then `split.path` (entrypoint aliases → `/`).
+- `do_GET`: `/health` and `/api/health` both return `{"status":"ok"}`.
+- Verified: `py_compile` OK; local `:8080` — `/health`→ok, `/api/health`→ok, `/api/specialists`→200, and `/api/index.py?_path=/api/health`→ok (Vercel rewrite simulation). Not verified: live Vercel deploy. Not pushed to git.
 
 ### 2026-11-30: Vercel 404 fix — publish static to public/ + simplify rewrites (Kilo Code)
 - Root cause: `frontend/` static assets were never published to Vercel's CDN (no root `public/`), so `/`, `/src/*`, `/assets/*` 404'd.

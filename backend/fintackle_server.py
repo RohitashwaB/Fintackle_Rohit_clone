@@ -494,22 +494,25 @@ class FintackleHandler(BaseHTTPRequestHandler):
         pass
 
     def _request_path(self):
-        # On Vercel the runtime may expose the rewritten entrypoint path; recover
-        # the original request path from proxy headers when present.
-        for hdr in ("x-vercel-original-path", "x-original-path", "x-matched-path", "x-forwarded-path"):
+        # Vercel rewrites the request to /api/index.py; recover the real endpoint
+        # path from the _path query param first, then proxy headers, then self.path.
+        split = urllib.parse.urlsplit(self.path)
+        from urllib.parse import parse_qs
+        q_path = parse_qs(split.query).get("_path")
+        if q_path and q_path[0]:
+            return q_path[0]
+        for hdr in ("x-vercel-original-path", "x-matched-path", "x-forwarded-uri", "x-invoke-path"):
             val = self.headers.get(hdr)
             if val:
-                return urllib.parse.urlparse(val).path
-        p = urllib.parse.urlparse(self.path).path
-        # If Vercel handed us the rewritten destination (catch-all -> /api/index),
-        # the original root request collapses to the entrypoint; treat it as "/".
+                return urllib.parse.urlsplit(val).path
+        p = split.path
         if p in ("/api/index", "/api/index.py", "/api/index/", "/api"):
             return "/"
         return p
 
     def do_GET(self):
         parsed_path = self._request_path()
-        if parsed_path == "/health":
+        if parsed_path in ("/health", "/api/health"):
             self._send_json({"status": "ok"})
             return
         if parsed_path == "/api/specialists":

@@ -6,7 +6,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
 - **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, SVG routing visualization, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-11-30 (Vercel entrypoint AST fix + Pages workflow removal)
+- **Last updated:** 2026-11-30 (Vercel static via public/ + API-only rewrites)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -53,6 +53,20 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - Prototype HTML is the layout source of truth until the PNGs can be compared by a human
 
 ## Work log
+
+### 2026-11-30: Vercel 404 fix — publish static to public/ + simplify rewrites (Kilo Code)
+- Root cause: `frontend/` static assets were never published to Vercel's CDN (no root `public/`), so `/`, `/src/*`, `/assets/*` 404'd.
+- Created `public/` and copied `frontend/index.html`, `frontend/src/`, `frontend/assets/` into it (Vercel serves `public/*` at `/` natively). `diff -r` confirms `public/` == `frontend/` for index.html, src, assets.
+- `vercel.json`: simplified to API-only rewrites — `/api/(.*)`→`/api/index.py`, `/health`→`/api/index.py`; root + static served natively from `public/` with no rewrite conflicts.
+- Local `frontend/` untouched (still used by `backend/fintackle_server.py` static serving).
+- Verified: `public/index.html`, `public/src/app.js`, `public/assets/` exist and match `frontend/`; local server restarted on `:8080` — `/`→200 text/html, `/health`→ok, `/src/app.js`→200, `/assets/fintackle-tokens.css`→200. Not verified: live Vercel deploy. Not pushed to git.
+
+### 2026-11-30: Vercel 404 fix — catch-all rewrite to Python function (Kilo Code)
+- Root cause: `vercel.json` split static rewrites (`/`→`/frontend/index.html`, `/(.*)`→`/frontend/$1`) while the Python function only got `/api/*`+`/health`; `frontend/index.html` served at `/` referenced `./src/*`/`./assets/*` that 404'd, and the function wasn't handling `/`.
+- `vercel.json`: replaced with a single catch-all `{ "source": "/(.*)", "destination": "/api/index" }` — every request (root, `/api/*`, `/health`, `/src/*`, `/assets/*`) goes to the Python function, which already serves static files from `frontend/` and JSON for API routes.
+- `backend/fintackle_server.py` `_request_path()`: added `x-original-path` header and maps rewritten entrypoint aliases (`/api/index`, `/api/index.py`, `/api`, `/api/index/`) → `/` so the root request resolves even if Vercel passes the rewritten destination.
+- `api/index.py` unchanged (top-level `class handler(FintackleHandler)` for AST detection).
+- Verified: `py_compile` OK; `import api.index` handler is a `BaseHTTPRequestHandler` subclass; local server on `:8080` — `/`→200 text/html, `/health`→ok, `/api/specialists`→200, `/src/app.js`→200, `/assets/fintackle-tokens.css`→200. Not verified: live Vercel deploy. Not pushed to git.
 
 ### 2026-11-30: Vercel entrypoint AST fix + remove GitHub Pages workflow (Kilo Code)
 - `api/index.py`: rewritten so Vercel CLI 66+ static AST detection finds a real top-level class — `class handler(FintackleHandler): pass` (previously `handler = FintackleHandler` re-export failed detection). Adds `backend/` to `sys.path`, calls `init_db()`.

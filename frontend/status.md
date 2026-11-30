@@ -6,7 +6,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
 - **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, SVG routing visualization, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-11-30 (Vercel full-stack deployment config)
+- **Last updated:** 2026-11-30 (Vercel entrypoint AST fix + Pages workflow removal)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -53,6 +53,12 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - Prototype HTML is the layout source of truth until the PNGs can be compared by a human
 
 ## Work log
+
+### 2026-11-30: Vercel entrypoint AST fix + remove GitHub Pages workflow (Kilo Code)
+- `api/index.py`: rewritten so Vercel CLI 66+ static AST detection finds a real top-level class — `class handler(FintackleHandler): pass` (previously `handler = FintackleHandler` re-export failed detection). Adds `backend/` to `sys.path`, calls `init_db()`.
+- `backend/fintackle_server.py`: added `FintackleHandler._request_path()` — recovers the original path from `x-vercel-original-path` / `x-matched-path` / `x-forwarded-path` headers when Vercel presents the rewritten `/api/index.py`; `do_GET`/`do_POST` now use it. Local behavior unchanged (no such headers → `self.path`).
+- Removed `.github/workflows/pages.yml` (GitHub Pages deploy) so Actions no longer fails on push.
+- Verified: `py_compile api/index.py backend/fintackle_server.py` OK; `api.index.handler` is a `BaseHTTPRequestHandler` subclass with `do_GET`/`do_POST`; local server restarted on `:8080`, `/health` → `{"status":"ok"}`, `/api/specialists` → 7. Not verified: live Vercel deploy. Not pushed to git.
 
 ### 2026-11-30: Vercel full-stack deployment config + serverless compatibility (Kilo Code)
 - `.gitignore`: appended `backend/.env.bak`, `*.env*`, `server.log` (backup creds/logs never committed).

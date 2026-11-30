@@ -493,8 +493,17 @@ class FintackleHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def _request_path(self):
+        # On Vercel the runtime may expose the rewritten entrypoint path; recover
+        # the original request path from proxy headers when present.
+        for hdr in ("x-vercel-original-path", "x-matched-path", "x-forwarded-path"):
+            val = self.headers.get(hdr)
+            if val:
+                return urllib.parse.urlparse(val).path
+        return urllib.parse.urlparse(self.path).path
+
     def do_GET(self):
-        parsed_path = urllib.parse.urlparse(self.path).path
+        parsed_path = self._request_path()
         if parsed_path == "/health":
             self._send_json({"status": "ok"})
             return
@@ -546,7 +555,7 @@ class FintackleHandler(BaseHTTPRequestHandler):
             self.wfile.write(f.read())
 
     def do_POST(self):
-        parsed_path = urllib.parse.urlparse(self.path).path
+        parsed_path = self._request_path()
         if parsed_path in ("/api/chat", "/classify"):
             self.handle_chat()
         else:

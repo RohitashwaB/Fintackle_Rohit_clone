@@ -992,18 +992,15 @@
     const isRouting = state === 'routing';
     const isAssigned = state === 'assigned' && activeAgent;
     
-    const viewBoxWidth = 480;
-    const viewBoxHeight = 220;
-    const originX = 40;
-    const originY = viewBoxHeight / 2;
-    const diamondCenterX = 160;
-    const diamondCenterY = originY;
-    const diamondSize = 28;
-    const branchStartX = diamondCenterX + diamondSize / 2;
-    const endpointX = 420;
-    const endpointSize = 32;
-    const verticalSpacing = 26;
-    const startY = diamondCenterY - (specialists.length - 1) * verticalSpacing / 2;
+    // Larger canvas for bigger, clearer circles
+    const viewBoxSize = 320;
+    const centerX = viewBoxSize / 2;
+    const centerY = viewBoxSize / 2;
+    const hubRadius = 34;           // Larger center hub
+    const spokeLength = 105;        // Distance from hub center to specialist center
+    const nodeRadius = 26;          // Larger specialist circles
+    const labelOffset = 4;
+    const idOffset = 16;
 
     const idleStroke = '#94A3B8';
     const activeStroke = '#0D6652';
@@ -1013,123 +1010,107 @@
     const whiteFill = '#FFFFFF';
     const slateText = '#0B1418';
     const mutedText = '#64748B';
+    const hubIdleFill = '#F8FAFC';
 
     let svg = `
-      <svg class="routing-svg" viewBox="0 0 ${viewBoxWidth} ${viewBoxHeight}" xmlns="http://www.w3.org/2000/svg">
+      <svg class="routing-svg" viewBox="0 0 ${viewBoxSize} ${viewBoxSize}" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <marker id="arrow-diamond" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-            <path d="M0,0 L0,10 L8,5 Z" fill="${idleStroke}" />
-          </marker>
-          <marker id="arrow-emerald" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-            <path d="M0,0 L0,10 L8,5 Z" fill="${activeStroke}" />
-          </marker>
-          <marker id="arrow-dim" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-            <path d="M0,0 L0,10 L8,5 Z" fill="${dimStroke}" />
-          </marker>
-          <linearGradient id="pulse-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="${idleStroke}"/>
-            <stop offset="50%" stop-color="${emeraldFill}"/>
-            <stop offset="100%" stop-color="${idleStroke}"/>
-          </linearGradient>
-          <linearGradient id="shimmer-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stop-color="${dimStroke}" stop-opacity="0.3"/>
-            <stop offset="50%" stop-color="${emeraldLight}" stop-opacity="1"/>
-            <stop offset="100%" stop-color="${dimStroke}" stop-opacity="0.3"/>
-          </linearGradient>
           ${isRouting ? `
           <style>
-            @keyframes pulse-flow {
-              0% { stroke-dashoffset: 40; opacity: 0.4; }
+            @keyframes pulse-ring {
+              0% { r: ${hubRadius}; stroke-width: 3; opacity: 0.6; }
+              70% { r: ${hubRadius + 18}; stroke-width: 1; opacity: 0; }
+              100% { r: ${hubRadius}; stroke-width: 3; opacity: 0; }
+            }
+            @keyframes spoke-travel {
+              0% { stroke-dashoffset: ${spokeLength * 2}; opacity: 0; }
               50% { stroke-dashoffset: 0; opacity: 1; }
-              100% { stroke-dashoffset: -40; opacity: 0.4; }
-            }
-            @keyframes diamond-pulse {
-              0% { stroke: ${idleStroke}; stroke-width: 2; }
-              50% { stroke: ${emeraldFill}; stroke-width: 3; }
-              100% { stroke: ${idleStroke}; stroke-width: 2; }
-            }
-            @keyframes shimmer-branch {
-              0% { stroke: url(#shimmer-gradient); stroke-dashoffset: 200; opacity: 0.3; }
-              50% { stroke: url(#shimmer-gradient); stroke-dashoffset: 0; opacity: 1; }
-              100% { stroke: url(#shimmer-gradient); stroke-dashoffset: -200; opacity: 0.3; }
+              100% { stroke-dashoffset: -${spokeLength * 2}; opacity: 0; }
             }
             @keyframes node-pulse {
               0% { stroke: ${idleStroke}; stroke-width: 1.5; }
-              50% { stroke: ${emeraldFill}; stroke-width: 2.5; }
+              50% { stroke: ${activeStroke}; stroke-width: 3; }
               100% { stroke: ${idleStroke}; stroke-width: 1.5; }
             }
-            .pulse-line { animation: pulse-flow 1.5s ease-in-out infinite; stroke-dasharray: 20 20; }
-            .pulse-diamond { animation: diamond-pulse 1.5s ease-in-out infinite; }
-            .shimmer-branch { animation: shimmer-branch 2s ease-in-out infinite; }
+            .pulse-ring { animation: pulse-ring 2s ease-out infinite; fill: none; stroke: ${activeStroke}; }
+            .spoke-pulse { animation: spoke-travel 1.8s ease-in-out infinite; stroke-dasharray: ${spokeLength} ${spokeLength}; stroke-linecap: round; }
             .pulse-node { animation: node-pulse 1.5s ease-in-out infinite; }
+            @keyframes stroke-draw {
+              0% { stroke-dashoffset: ${Math.PI * 2 * nodeRadius}; }
+              100% { stroke-dashoffset: 0; }
+            }
+            .stroke-draw { animation: stroke-draw 0.8s ease-out forwards; stroke-dasharray: ${Math.PI * 2 * nodeRadius}; stroke-dashoffset: ${Math.PI * 2 * nodeRadius}; }
+            @keyframes halo-pulse {
+              0% { r: ${nodeRadius + 4}; stroke-width: 3; opacity: 0.5; }
+              100% { r: ${nodeRadius + 14}; stroke-width: 0.5; opacity: 0; }
+            }
+            .halo-ring { animation: halo-pulse 2s ease-out infinite; fill: none; stroke: ${activeStroke}; }
+            @keyframes fade-others {
+              0% { opacity: 1; }
+              100% { opacity: 0.45; }
+            }
+            .fade-other { animation: fade-others 0.4s ease-out forwards; opacity: 0.45; }
           </style>
           ` : ''}
         </defs>
+
+        <!-- Center Hub -->
+        <circle cx="${centerX}" cy="${centerY}" r="${hubRadius}"
+                fill="${isRouting ? emeraldFill : (isAssigned ? emeraldFill : hubIdleFill)}"
+                stroke="${isRouting ? 'none' : (isAssigned ? activeStroke : idleStroke)}"
+                stroke-width="${isAssigned ? 3 : 2}"
+                class="${isRouting ? 'pulse-node' : ''}" />
         
         ${isRouting ? `
-        <line x1="${originX + 16}" y1="${originY}" x2="${diamondCenterX - diamondSize / 2}" y2="${diamondCenterY}"
-              stroke="url(#pulse-gradient)" stroke-width="2.5" stroke-dasharray="20 20" class="pulse-line"
-              marker-end="url(#arrow-emerald)" />
-        ` : `
-        <line x1="${originX + 16}" y1="${originY}" x2="${diamondCenterX - diamondSize / 2}" y2="${diamondCenterY}"
-              stroke="${isAssigned ? activeStroke : idleStroke}" stroke-width="${isAssigned ? 2.5 : 2}"
-              marker-end="url(#${isAssigned ? 'arrow-emerald' : 'arrow-diamond'})" />
-        `}
+        <circle cx="${centerX}" cy="${centerY}" r="${hubRadius}" class="pulse-ring" />
+        ` : ''}
         
-        <circle cx="${originX}" cy="${originY}" r="16" 
-                fill="${isRouting || isAssigned ? emeraldFill : whiteFill}" 
-                stroke="${isRouting ? emeraldFill : (isAssigned ? activeStroke : idleStroke)}" 
-                stroke-width="${isRouting ? 0 : (isAssigned ? 2.5 : 1.5)}"
-                class="${isRouting ? 'pulse-node' : ''}" />
-        <text x="${originX}" y="${originY + 4}" text-anchor="middle" 
-              font-family="IBM Plex Mono, monospace" font-size="11" font-weight="600" 
-              fill="${isRouting || isAssigned ? '#FFFFFF' : slateText}">o</text>
+        <text x="${centerX}" y="${centerY + 5}" text-anchor="middle" 
+              font-family="IBM Plex Mono, monospace" font-size="12" font-weight="700" 
+              fill="${isRouting || isAssigned ? '#FFFFFF' : slateText}">YOUR PROMPT</text>
 
-        <g class="${isRouting ? 'pulse-diamond' : ''}">
-          <polygon points="
-            ${diamondCenterX - diamondSize / 2},${diamondCenterY}
-            ${diamondCenterX},${diamondCenterY - diamondSize / 2}
-            ${diamondCenterX + diamondSize / 2},${diamondCenterY}
-            ${diamondCenterX},${diamondCenterY + diamondSize / 2}
-          " fill="none" stroke="${isAssigned ? activeStroke : idleStroke}" stroke-width="${isAssigned ? 2.5 : 2}" />
-          <text x="${diamondCenterX}" y="${diamondCenterY + 4}" text-anchor="middle" 
-                font-family="IBM Plex Mono, monospace" font-size="14" font-weight="700" 
-                fill="${isAssigned ? activeStroke : idleStroke}">→</text>
-        </g>
-
+        <!-- Spokes and Specialist Nodes -->
         ${specialists.map((spec, i) => {
-          const endpointY = startY + i * verticalSpacing;
+          const angle = (i / 7) * Math.PI * 2 - Math.PI / 2;
+          const nodeX = centerX + spokeLength * Math.cos(angle);
+          const nodeY = centerY + spokeLength * Math.sin(angle);
+          const hubEdgeX = centerX + (hubRadius + 2) * Math.cos(angle);
+          const hubEdgeY = centerY + (hubRadius + 2) * Math.sin(angle);
+          const spokeEndX = centerX + (spokeLength - nodeRadius - 2) * Math.cos(angle);
+          const spokeEndY = centerY + (spokeLength - nodeRadius - 2) * Math.sin(angle);
+          
           const isActive = spec.id === activeAgent;
-          const branchColor = isAssigned && isActive ? activeStroke : (isRouting ? dimStroke : idleStroke);
-          const branchWidth = isAssigned && isActive ? 2.5 : (isRouting ? 1.5 : 1);
-          const endpointFill = isAssigned && isActive ? emeraldFill : whiteFill;
-          const endpointStroke = isAssigned && isActive ? activeStroke : (isRouting ? dimStroke : idleStroke);
-          const endpointStrokeWidth = isAssigned && isActive ? 0 : (isRouting ? 1.5 : 1);
+          const spokeColor = isAssigned && isActive ? activeStroke : (isRouting ? dimStroke : idleStroke);
+          const spokeWidth = isAssigned && isActive ? 2.5 : (isRouting ? 2 : 1.5);
+          const nodeFill = isAssigned && isActive ? emeraldFill : whiteFill;
+          const nodeStroke = isAssigned && isActive ? activeStroke : (isRouting ? dimStroke : idleStroke);
+          const nodeStrokeWidth = isAssigned && isActive ? 0 : (isRouting ? 2 : 1.5);
           const labelColor = isAssigned && isActive ? '#FFFFFF' : slateText;
           const idColor = isAssigned && isActive ? emeraldLight : mutedText;
           const shortColor = isAssigned && isActive ? '#FFFFFF' : slateText;
-          
-          const cp1x = branchStartX + 60;
-          const cp1y = diamondCenterY;
-          const cp2x = endpointX - 60;
-          const cp2y = endpointY;
-          
+          const nodeOpacity = (isAssigned && !isActive) ? 0.45 : 1;
+          const spokeOpacity = (isAssigned && !isActive) ? 0.45 : 1;
+
           return `
-            <path d="M ${branchStartX} ${diamondCenterY} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${endpointX} ${endpointY}"
-                  fill="none" stroke="${branchColor}" stroke-width="${branchWidth}"
-                  stroke-linecap="round" stroke-linejoin="round"
-                  class="${isRouting ? 'shimmer-branch' : ''}"
-                  style="${isRouting ? `animation-delay: ${i * 0.15}s;` : ''}"
-                  marker-end="${isAssigned && isActive ? 'url(#arrow-emerald)' : (isRouting ? 'url(#arrow-dim)' : 'none')}" />
-            <rect x="${endpointX - endpointSize / 2}" y="${endpointY - endpointSize / 2}" 
-                  width="${endpointSize}" height="${endpointSize}" rx="6"
-                  fill="${endpointFill}" stroke="${endpointStroke}" stroke-width="${endpointStrokeWidth}" />
-            <text x="${endpointX}" y="${endpointY - 4}" text-anchor="middle" 
-                  font-family="IBM Plex Sans, sans-serif" font-size="11" font-weight="${isAssigned && isActive ? '600' : '500'}" 
-                  fill="${shortColor}">${escapeHtml(spec.short)}</text>
-            <text x="${endpointX}" y="${endpointY + 10}" text-anchor="middle" 
-                  font-family="IBM Plex Mono, monospace" font-size="9" 
-                  fill="${idColor}">${escapeHtml(spec.id)}</text>
+            <g opacity="${isAssigned && !isActive ? 0.45 : 1}" class="${isAssigned && !isActive ? 'fade-other' : ''}">
+              <line x1="${hubEdgeX}" y1="${hubEdgeY}" x2="${spokeEndX}" y2="${spokeEndY}"
+                    stroke="${spokeColor}" stroke-width="${spokeWidth}"
+                    stroke-linecap="round"
+                    class="${isRouting ? 'spoke-pulse' : ''}"
+                    style="${isRouting ? `animation-delay: ${i * 0.12}s;` : ''}" />
+              ${isAssigned && isActive ? `
+              <circle cx="${nodeX}" cy="${nodeY}" r="${nodeRadius + 8}" class="halo-ring" />
+              ` : ''}
+              <circle cx="${nodeX}" cy="${nodeY}" r="${nodeRadius}"
+                      fill="${nodeFill}" stroke="${nodeStroke}" stroke-width="${nodeStrokeWidth}"
+                      class="${isRouting && !isAssigned ? 'pulse-node' : (isAssigned && isActive ? 'stroke-draw' : '')}" />
+              <text x="${nodeX}" y="${nodeY + labelOffset}" text-anchor="middle" 
+                    font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="${isAssigned && isActive ? '600' : '500'}" 
+                    fill="${shortColor}">${escapeHtml(spec.short)}</text>
+              <text x="${nodeX}" y="${nodeY + idOffset}" text-anchor="middle" 
+                    font-family="IBM Plex Mono, monospace" font-size="10" 
+                    fill="${idColor}">${escapeHtml(spec.id)}</text>
+            </g>
           `;
         }).join('')}
       </svg>

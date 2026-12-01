@@ -819,6 +819,7 @@
     }
 
     showTyping(true);
+    renderRoutingSVG(null, 'routing');
 
     try {
       const body = { prompt, attachments: attachmentData, decisionEngine, threshold, judgeEnabled, conversation_id: currentConversationId };
@@ -893,14 +894,42 @@
 
   function showTyping(show) {
     const indicator = $('#typingIndicator');
+    const chatInput = $('#chatInput');
+    const sendBtn = $('#sendBtn');
+    const assignedAgent = $('#assignedAgent');
     if (!indicator) return;
     if (show) {
       indicator.classList.remove('hide');
       indicator.setAttribute('aria-hidden', 'false');
+      indicator.innerHTML = `
+        <span class="typing-badge" aria-hidden="true">↱</span>
+        <span class="typing-text">Finding the right specialist…</span>
+      `;
       $('#messagesContainer').scrollTop = $('#messagesContainer').scrollHeight;
+      if (chatInput) {
+        chatInput.placeholder = 'Waiting for the specialist…';
+        chatInput.disabled = true;
+      }
+      if (sendBtn) sendBtn.disabled = true;
+      if (assignedAgent) {
+        assignedAgent.innerHTML = `
+          <span class="agent-name">Selecting a specialist</span>
+          <p class="agent-subtext">The decision model is matching your request to one of seven financial specialists.</p>
+        `;
+      }
+      renderRoutingSVG(null, 'routing');
     } else {
       indicator.classList.add('hide');
       indicator.setAttribute('aria-hidden', 'true');
+      indicator.innerHTML = `
+        <span class="typing-dot" aria-hidden="true"></span>
+        <span class="typing-text">Routing & waiting for specialist…</span>
+      `;
+      if (chatInput) {
+        chatInput.placeholder = 'Describe a financial task…';
+        chatInput.disabled = false;
+      }
+      updateSendButton();
     }
   }
 
@@ -945,10 +974,10 @@
     $('#whyAgent').textContent = data.routing_reason || '—';
     $('#agentModel').textContent = data.agent_model || '—';
     $('#decisionEngine').value = data.decision_engine || 'Drex Max Finance';
-    renderRoutingSVG(agent);
+    renderRoutingSVG(agent, 'assigned');
   }
 
-  function renderRoutingSVG(activeAgent) {
+  function renderRoutingSVG(activeAgent, state = 'idle') {
     const container = $('#routingSvg');
     const specialists = [
       { id: 'IDX-01', name: 'General Financial Query', short: 'General' },
@@ -960,45 +989,151 @@
       { id: 'IDX-07', name: 'Personal Finance & Advisory', short: 'Personal' },
     ];
 
-    const radius = 80;
-    const centerX = 140;
-    const centerY = 100;
-    const centerRadius = 28;
+    const isRouting = state === 'routing';
+    const isAssigned = state === 'assigned' && activeAgent;
+    
+    const viewBoxWidth = 480;
+    const viewBoxHeight = 220;
+    const originX = 40;
+    const originY = viewBoxHeight / 2;
+    const diamondCenterX = 160;
+    const diamondCenterY = originY;
+    const diamondSize = 28;
+    const branchStartX = diamondCenterX + diamondSize / 2;
+    const endpointX = 420;
+    const endpointSize = 32;
+    const verticalSpacing = 26;
+    const startY = diamondCenterY - (specialists.length - 1) * verticalSpacing / 2;
+
+    const idleStroke = '#94A3B8';
+    const activeStroke = '#0D6652';
+    const dimStroke = '#CBD5E1';
+    const emeraldFill = '#0D6652';
+    const emeraldLight = '#A3D9CB';
+    const whiteFill = '#FFFFFF';
+    const slateText = '#0B1418';
+    const mutedText = '#64748B';
 
     let svg = `
-      <svg class="routing-svg" viewBox="0 0 280 200" xmlns="http://www.w3.org/2000/svg">
+      <svg class="routing-svg" viewBox="0 0 ${viewBoxWidth} ${viewBoxHeight}" xmlns="http://www.w3.org/2000/svg">
         <defs>
-          <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
-            <path d="M0,0 L0,6 L6,3 Z" fill="${SPECIALIST_COLORS[activeAgent] || '#0D6652'}" />
+          <marker id="arrow-diamond" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+            <path d="M0,0 L0,10 L8,5 Z" fill="${idleStroke}" />
           </marker>
+          <marker id="arrow-emerald" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+            <path d="M0,0 L0,10 L8,5 Z" fill="${activeStroke}" />
+          </marker>
+          <marker id="arrow-dim" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+            <path d="M0,0 L0,10 L8,5 Z" fill="${dimStroke}" />
+          </marker>
+          <linearGradient id="pulse-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="${idleStroke}"/>
+            <stop offset="50%" stop-color="${emeraldFill}"/>
+            <stop offset="100%" stop-color="${idleStroke}"/>
+          </linearGradient>
+          <linearGradient id="shimmer-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="${dimStroke}" stop-opacity="0.3"/>
+            <stop offset="50%" stop-color="${emeraldLight}" stop-opacity="1"/>
+            <stop offset="100%" stop-color="${dimStroke}" stop-opacity="0.3"/>
+          </linearGradient>
+          ${isRouting ? `
+          <style>
+            @keyframes pulse-flow {
+              0% { stroke-dashoffset: 40; opacity: 0.4; }
+              50% { stroke-dashoffset: 0; opacity: 1; }
+              100% { stroke-dashoffset: -40; opacity: 0.4; }
+            }
+            @keyframes diamond-pulse {
+              0% { stroke: ${idleStroke}; stroke-width: 2; }
+              50% { stroke: ${emeraldFill}; stroke-width: 3; }
+              100% { stroke: ${idleStroke}; stroke-width: 2; }
+            }
+            @keyframes shimmer-branch {
+              0% { stroke: url(#shimmer-gradient); stroke-dashoffset: 200; opacity: 0.3; }
+              50% { stroke: url(#shimmer-gradient); stroke-dashoffset: 0; opacity: 1; }
+              100% { stroke: url(#shimmer-gradient); stroke-dashoffset: -200; opacity: 0.3; }
+            }
+            @keyframes node-pulse {
+              0% { stroke: ${idleStroke}; stroke-width: 1.5; }
+              50% { stroke: ${emeraldFill}; stroke-width: 2.5; }
+              100% { stroke: ${idleStroke}; stroke-width: 1.5; }
+            }
+            .pulse-line { animation: pulse-flow 1.5s ease-in-out infinite; stroke-dasharray: 20 20; }
+            .pulse-diamond { animation: diamond-pulse 1.5s ease-in-out infinite; }
+            .shimmer-branch { animation: shimmer-branch 2s ease-in-out infinite; }
+            .pulse-node { animation: node-pulse 1.5s ease-in-out infinite; }
+          </style>
+          ` : ''}
         </defs>
-        <circle cx="${centerX}" cy="${centerY}" r="${centerRadius}" fill="#F3F7F6" stroke="#D4DFE3" stroke-width="1"/>
-        <text x="${centerX}" y="${centerY + 4}" text-anchor="middle" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="600" fill="#0D6652">YOUR PROMPT</text>
-    `;
+        
+        ${isRouting ? `
+        <line x1="${originX + 16}" y1="${originY}" x2="${diamondCenterX - diamondSize / 2}" y2="${diamondCenterY}"
+              stroke="url(#pulse-gradient)" stroke-width="2.5" stroke-dasharray="20 20" class="pulse-line"
+              marker-end="url(#arrow-emerald)" />
+        ` : `
+        <line x1="${originX + 16}" y1="${originY}" x2="${diamondCenterX - diamondSize / 2}" y2="${diamondCenterY}"
+              stroke="${isAssigned ? activeStroke : idleStroke}" stroke-width="${isAssigned ? 2.5 : 2}"
+              marker-end="url(#${isAssigned ? 'arrow-emerald' : 'arrow-diamond'})" />
+        `}
+        
+        <circle cx="${originX}" cy="${originY}" r="16" 
+                fill="${isRouting || isAssigned ? emeraldFill : whiteFill}" 
+                stroke="${isRouting ? emeraldFill : (isAssigned ? activeStroke : idleStroke)}" 
+                stroke-width="${isRouting ? 0 : (isAssigned ? 2.5 : 1.5)}"
+                class="${isRouting ? 'pulse-node' : ''}" />
+        <text x="${originX}" y="${originY + 4}" text-anchor="middle" 
+              font-family="IBM Plex Mono, monospace" font-size="11" font-weight="600" 
+              fill="${isRouting || isAssigned ? '#FFFFFF' : slateText}">o</text>
 
-    specialists.forEach((spec, i) => {
-      const angle = (i / 7) * Math.PI * 2 - Math.PI / 2;
-      const x = centerX + radius * Math.cos(angle);
-      const y = centerY + radius * Math.sin(angle);
-      const color = SPECIALIST_COLORS[spec.id];
-      const isActive = spec.id === activeAgent;
-
-      svg += `
-        <line x1="${centerX + centerRadius * Math.cos(angle)}" y1="${centerY + centerRadius * Math.sin(angle)}"
-              x2="${x - 22 * Math.cos(angle)}" y2="${y - 22 * Math.sin(angle)}"
-              stroke="${isActive ? color : '#D4DFE3'}"
-              stroke-width="${isActive ? 2 : 1}"
-              stroke-dasharray="${isActive ? 'none' : '4,4'}"
-              marker-end="${isActive ? 'url(#arrow)' : 'none'}" />
-        <g class="routing-node ${isActive ? 'active' : ''}" data-id="${spec.id}">
-          <circle cx="${x}" cy="${y}" r="22" fill="#FFFFFF" stroke="${isActive ? color : '#D4DFE3'}" stroke-width="${isActive ? 3 : 1}"/>
-          <text x="${x}" y="${y - 4}" text-anchor="middle" class="node-label" font-family="IBM Plex Sans, sans-serif" font-size="10" font-weight="${isActive ? '600' : '500'}" fill="${isActive ? color : '#0B1418'}">${escapeHtml(spec.short)}</text>
-          <text x="${x}" y="${y + 10}" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" fill="#3E4F56">${escapeHtml(spec.id)}</text>
+        <g class="${isRouting ? 'pulse-diamond' : ''}">
+          <polygon points="
+            ${diamondCenterX - diamondSize / 2},${diamondCenterY}
+            ${diamondCenterX},${diamondCenterY - diamondSize / 2}
+            ${diamondCenterX + diamondSize / 2},${diamondCenterY}
+            ${diamondCenterX},${diamondCenterY + diamondSize / 2}
+          " fill="none" stroke="${isAssigned ? activeStroke : idleStroke}" stroke-width="${isAssigned ? 2.5 : 2}" />
+          <text x="${diamondCenterX}" y="${diamondCenterY + 4}" text-anchor="middle" 
+                font-family="IBM Plex Mono, monospace" font-size="14" font-weight="700" 
+                fill="${isAssigned ? activeStroke : idleStroke}">→</text>
         </g>
-      `;
-    });
 
-    svg += '</svg>';
+        ${specialists.map((spec, i) => {
+          const endpointY = startY + i * verticalSpacing;
+          const isActive = spec.id === activeAgent;
+          const branchColor = isAssigned && isActive ? activeStroke : (isRouting ? dimStroke : idleStroke);
+          const branchWidth = isAssigned && isActive ? 2.5 : (isRouting ? 1.5 : 1);
+          const endpointFill = isAssigned && isActive ? emeraldFill : whiteFill;
+          const endpointStroke = isAssigned && isActive ? activeStroke : (isRouting ? dimStroke : idleStroke);
+          const endpointStrokeWidth = isAssigned && isActive ? 0 : (isRouting ? 1.5 : 1);
+          const labelColor = isAssigned && isActive ? '#FFFFFF' : slateText;
+          const idColor = isAssigned && isActive ? emeraldLight : mutedText;
+          const shortColor = isAssigned && isActive ? '#FFFFFF' : slateText;
+          
+          const cp1x = branchStartX + 60;
+          const cp1y = diamondCenterY;
+          const cp2x = endpointX - 60;
+          const cp2y = endpointY;
+          
+          return `
+            <path d="M ${branchStartX} ${diamondCenterY} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${endpointX} ${endpointY}"
+                  fill="none" stroke="${branchColor}" stroke-width="${branchWidth}"
+                  stroke-linecap="round" stroke-linejoin="round"
+                  class="${isRouting ? 'shimmer-branch' : ''}"
+                  style="${isRouting ? `animation-delay: ${i * 0.15}s;` : ''}"
+                  marker-end="${isAssigned && isActive ? 'url(#arrow-emerald)' : (isRouting ? 'url(#arrow-dim)' : 'none')}" />
+            <rect x="${endpointX - endpointSize / 2}" y="${endpointY - endpointSize / 2}" 
+                  width="${endpointSize}" height="${endpointSize}" rx="6"
+                  fill="${endpointFill}" stroke="${endpointStroke}" stroke-width="${endpointStrokeWidth}" />
+            <text x="${endpointX}" y="${endpointY - 4}" text-anchor="middle" 
+                  font-family="IBM Plex Sans, sans-serif" font-size="11" font-weight="${isAssigned && isActive ? '600' : '500'}" 
+                  fill="${shortColor}">${escapeHtml(spec.short)}</text>
+            <text x="${endpointX}" y="${endpointY + 10}" text-anchor="middle" 
+                  font-family="IBM Plex Mono, monospace" font-size="9" 
+                  fill="${idColor}">${escapeHtml(spec.id)}</text>
+          `;
+        }).join('')}
+      </svg>
+    `;
     container.innerHTML = svg;
   }
 
@@ -1026,7 +1161,7 @@
       $('#whyAgent').textContent = '—';
       $('#agentModel').textContent = '—';
       $('#decisionEngine').value = 'Drex Max Finance';
-      renderRoutingSVG(null);
+      renderRoutingSVG(null, 'idle');
     }
   }
 

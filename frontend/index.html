@@ -47,36 +47,15 @@
         </div>
       </div>
 
-      <!-- RIGHT: locked carbon slate brand column -->
+      <!-- RIGHT: light studio brand column with prism artwork -->
       <div class="login-right">
         <div class="login-graphic" aria-hidden="true">
-          <svg viewBox="0 0 360 240" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <g stroke="#1B2D35" stroke-width="1">
-              <path d="M180 120 L60 60 M180 120 L300 60 M180 120 L40 150 M180 120 L320 150 M180 120 L90 210 M180 120 L270 210 M180 120 L180 30"/>
-            </g>
-            <g>
-              <circle cx="180" cy="120" r="26" fill="#0D6652"/>
-              <circle cx="180" cy="120" r="26" stroke="#A3D9CB" stroke-width="2"/>
-              <text x="180" y="124" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="9" font-weight="600" fill="#A3D9CB">FT</text>
-              <g fill="#0B1418" stroke="#A3D9CB" stroke-width="1.5">
-                <circle cx="60" cy="60" r="12"/><circle cx="300" cy="60" r="12"/>
-                <circle cx="40" cy="150" r="12"/><circle cx="320" cy="150" r="12"/>
-                <circle cx="90" cy="210" r="12"/><circle cx="270" cy="210" r="12"/>
-                <circle cx="180" cy="30" r="12"/>
-              </g>
-              <g fill="#A3D9CB" font-family="IBM Plex Mono, monospace" font-size="8" text-anchor="middle">
-                <text x="60" y="63">01</text><text x="300" y="63">02</text>
-                <text x="40" y="153">03</text><text x="320" y="153">04</text>
-                <text x="90" y="213">05</text><text x="270" y="213">06</text>
-                <text x="180" y="33">07</text>
-              </g>
-            </g>
-          </svg>
+          <img src="./assets/login-hero-prism.jpg" alt="Fintackle SYSTEM-1 Routing architecture" loading="lazy">
         </div>
         <div class="login-copy">
           <span class="login-eyebrow">SYSTEM-1 ROUTING</span>
           <h2 class="login-headline">The right financial specialist <span>for every task.</span></h2>
-          <p class="login-subtitle">One prompt, automatically routed to one of seven financial agents.</p>
+          <p class="login-subtitle">One prompt, automatically routed to one of seven financial specialists.</p>
         </div>
       </div>
     </div>
@@ -170,7 +149,7 @@
 
     <!-- RIGHT INSPECTOR PANEL -->
     <aside id="inspector" class="inspector" aria-label="Agent inspector">
-      <div class="inspector-section">
+      <div class="inspector-section assigned-agent-header">
         <h3>Assigned agent</h3>
         <div id="assignedAgent" class="agent-display">
           <span class="agent-placeholder">Awaiting a prompt</span>
@@ -178,7 +157,6 @@
         </div>
       </div>
       <div class="inspector-section">
-        <h3>Routing visualization</h3>
         <div id="routingSvg" class="routing-svg-container" aria-label="7-specialist routing visualization"></div>
       </div>
       <div class="inspector-section">
@@ -186,15 +164,21 @@
         <p id="whyAgent" class="why-agent">—</p>
       </div>
       <div class="inspector-section">
-        <h3>Decision engine</h3>
-        <select id="decisionEngine" class="select-engine" aria-label="Choose decision engine">
-          <option value="Drex Max Finance">Drex Max Finance</option>
-          <option value="Gemini decision API">Gemini decision API</option>
-        </select>
-      </div>
-      <div class="inspector-section">
-        <h3>Agent model</h3>
-        <span id="agentModel" class="agent-model">—</span>
+        <div class="metadata-row">
+          <div class="metadata-item">
+            <span class="metadata-label">Decision engine</span>
+            <span class="metadata-value">
+              <select id="decisionEngine" aria-label="Choose decision engine">
+                <option value="Drex Max Finance">Drex Max Finance</option>
+                <option value="Gemini decision API">Gemini decision API</option>
+              </select>
+            </span>
+          </div>
+          <div class="metadata-item">
+            <span class="metadata-label">Agent model</span>
+            <span class="metadata-value" id="agentModel">—</span>
+          </div>
+        </div>
       </div>
     </aside>
   </section>

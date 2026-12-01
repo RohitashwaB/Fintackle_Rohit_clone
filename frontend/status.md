@@ -5,8 +5,8 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 ## Current state
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
-- **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, SVG routing visualization, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-11-30 (Vercel _path routing + /api/health)
+- **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, **clean horizontal routing flow diagram (idle/routing/assigned states)**, **prism hero artwork on login**, **spacious inspector panel with metadata rows**, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
+- **Last updated:** 2026-12-01 (Horizontal routing flow + login prism visual + inspector spacing)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -18,10 +18,10 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - `agents_legacy/` directory with 5 legacy specialist app.yaml files
 - `wireframe_legacy/` directory with prototype assets
 - `figma_export_legacy/` directory with 17 Figma-exported PDFs (design reference)
-- `frontend/index.html`: Figma-ported entry point with Login view (demo credentials: alex.morgan@example.com) + Main App (Left Sidebar: CONVERSATIONS, + New chat, Hide history, Personal workspace; Center Chat Canvas: message bubbles, attachment modal, source excerpt modal, clarification cards, markdown tables; Right Inspector: Assigned agent, 7-branch SVG routing highlight, Why this agent, Decision engine selector, Agent model)
-- `frontend/assets/`: design tokens (`fintackle-tokens.css`) and 5 SVG logos
-- `frontend/src/style.css`: Full token-based styling (IBM Plex Sans/Mono/Newsreader, --ft-carbon canvas, --ft-mint accent, --ft-sovereign anchor, semantic status colors)
-- `frontend/src/app.js`: Supabase Auth via CDN (`@supabase/supabase-js`), reads config from `GET /api/config`, graceful demo session fallback, conversations/messages in Supabase `conversations` & `messages` tables with localStorage fallback, chat form wired to `POST /api/chat`, attachment modal with drag-drop + sample "Quarter-end close" files, source excerpt modal with table rendering, clarification cards with `forcedAgentId` re-submit, dynamic 7-branch SVG routing visualization, decision engine selector (Drex Max Finance / Gemini decision API)
+- `frontend/index.html`: Figma-ported entry point with **Login view** (demo credentials: alex.morgan@example.com, **right column features 3D prism hero artwork `login-hero-prism.jpg` on soft studio canvas #F5F7F6 with SYSTEM-1 ROUTING eyebrow #0D6652 and headline #0B1418**) + Main App (Left Sidebar: CONVERSATIONS, + New chat, Hide history, Personal workspace; Center Chat Canvas: message bubbles, attachment modal, source excerpt modal, clarification cards, markdown tables; Right Inspector: **Assigned agent header (13px muted), horizontal decision-tree routing flow diagram (origin ○ → diamond ◇→ → 7 square endpoints IDX-01..07 with idle/routing/assigned states), Why this agent, clean metadata rows for Decision engine + Agent model**)
+- `frontend/assets/`: design tokens (`fintackle-tokens.css`), 5 SVG logos, **`login-hero-prism.jpg` (3D green-silver geometric sculpture)**
+- `frontend/src/style.css`: Full token-based styling (IBM Plex Sans/Mono/Newsreader, --ft-carbon canvas, --ft-mint accent, --ft-sovereign anchor, semantic status colors); **inspector panel 28px/24px padding with 24px vertical rhythm, metadata rows (mono 11px label / sans 13px value), typing indicator with emerald ↱ badge during routing**
+- `frontend/src/app.js`: Supabase Auth via CDN (`@supabase/supabase-js`), reads config from `GET /api/config`, graceful demo session fallback, conversations/messages in Supabase `conversations` & `messages` tables with localStorage fallback, chat form wired to `POST /api/chat`, attachment modal with drag-drop + sample "Quarter-end close" files, source excerpt modal with table rendering, clarification cards with `forcedAgentId` re-submit, **`renderRoutingSVG(agent, state)` horizontal flow diagram with three states (idle/routing/assigned), animated emerald pulse & sequential shimmer, inspector heading/subtext update during routing, chat status badge + input placeholder lock**, decision engine selector (Drex Max Finance / Gemini decision API)
 - Auth: Supabase Auth (email/password) with localStorage demo session fallback
 
 ## Known issues and open questions
@@ -53,6 +53,12 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - Prototype HTML is the layout source of truth until the PNGs can be compared by a human
 
 ## Work log
+
+### 2026-12-01: Horizontal routing flow diagram + login prism visual + inspector spacing overhaul (Kilo Code)
+- `frontend/src/app.js`: Replaced circular "YOUR PROMPT" hub-and-spoke SVG with clean horizontal decision-tree schematic — left origin node (○) → horizontal line → diamond router (◇ with →) → 7 orthogonal cubic-bezier branches to vertically aligned square endpoints (IDX-01..IDX-07). Three visual states: idle (slate #94A3B8, hollow nodes), routing (animated emerald pulse on input line & diamond, sequential shimmer across 7 branches, inspector "Selecting a specialist" heading + subtext, chat status badge ↱ "Finding the right specialist…", input placeholder "Waiting for the specialist…"), assigned (winning branch solid emerald #0D6652 2px with filled endpoint square + label, other 6 dim to #CBD5E1). `renderRoutingSVG(agent, state)` now accepts `'idle' | 'routing' | 'assigned'`.
+- `frontend/src/style.css`: Inspector panel padding increased to 28px/24px with 24px vertical rhythm; removed cramped boxes around Decision engine / Agent model — replaced with clean metadata rows (label in mono 11px uppercase, value in sans 13px). Typing indicator now shows rounded emerald badge (↱) + "Finding the right specialist…" during routing. Login right column: replaced node-wheel SVG with `login-hero-prism.jpg` centered on soft studio canvas #F5F7F6, SYSTEM-1 ROUTING eyebrow in #0D6652, headline in high-contrast #0B1418.
+- `frontend/index.html`: Login right column markup updated for prism `<img>`; inspector HTML restructured with `assigned-agent-header`, `routing-svg-container` (no border/background), and consolidated `metadata-row` for Decision engine + Agent model.
+- Synced `frontend/` → `public/` (diff -r shows only docs/images differ). Verified server health, root, CSS, JS, and prism image all return 200 on localhost:8080.
 
 ### 2026-11-30: Vercel path passing via _path query + /api/health (Kilo Code)
 - `vercel.json`: rewrites now pass the matched endpoint through a `_path` query param so Vercel CLI 66 can't drop it — `/api/(.*)`→`/api/index.py?_path=/api/$1`, `/health`→`/api/index.py?_path=/health`.

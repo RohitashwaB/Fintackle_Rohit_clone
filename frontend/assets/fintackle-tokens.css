@@ -1,5 +1,26 @@
 /* Fintackle Brand Design Tokens v1.0 (Finalized) */
 :root {
+  /* Light Mode (Default) */
+  --bg-canvas:         #FFFFFF;
+  --bg-surface:        #F3F7F6;
+  --bg-inspector:      #FFFFFF;
+  --bg-input:          #FFFFFF;
+  --bg-message-user:   #F3F7F6;
+  --bg-message-assistant: #FFFFFF;
+  --bg-modal:          #FFFFFF;
+  --bg-hover:          rgba(11,20,24,0.05);
+  --bg-hover-strong:   rgba(11,20,24,0.08);
+  --text-primary:      #0B1418;
+  --text-secondary:    #3E4F56;
+  --text-muted:        #64748B;
+  --text-inverse:      #FFFFFF;
+  --border-hairline:   #D4DFE3;
+  --border-input:      #D4DFE3;
+  --border-focus:      #0D6652;
+  --shadow-sm:         0 1px 2px rgba(11,20,24,0.05);
+  --shadow-md:         0 4px 12px rgba(11,20,24,0.08);
+  --shadow-lg:         0 8px 28px rgba(11,20,24,0.10);
+  
   /* Locked Dark Canvas & Core Brand Palette */
   --ft-carbon:         #0B1418; /* Locked dark canvas, primary ink & app icon */
   --ft-mint:           #A3D9CB; /* Unified dark-mode FT accent & highlights (12.4:1 on #0B1418) */
@@ -23,4 +44,27 @@
   --ft-font-sans:      'IBM Plex Sans', sans-serif;
   --ft-font-mono:      'IBM Plex Mono', monospace;
   --ft-font-editorial: 'Newsreader', Georgia, serif;
+}
+
+/* Dark Mode Overrides */
+[data-theme="dark"] {
+  --bg-canvas:         #0B1418;
+  --bg-surface:        #11191E;
+  --bg-inspector:      #0B1418;
+  --bg-input:          #11191E;
+  --bg-message-user:   #11191E;
+  --bg-message-assistant: #0B1418;
+  --bg-modal:          #0B1418;
+  --bg-hover:          rgba(255,255,255,0.06);
+  --bg-hover-strong:   rgba(255,255,255,0.10);
+  --text-primary:      #F1F5F9;
+  --text-secondary:    #94A3B8;
+  --text-muted:        #64748B;
+  --text-inverse:      #0B1418;
+  --border-hairline:   #1B2D35;
+  --border-input:      #1B2D35;
+  --border-focus:      #A3D9CB;
+  --shadow-sm:         0 1px 2px rgba(0,0,0,0.3);
+  --shadow-md:         0 4px 12px rgba(0,0,0,0.4);
+  --shadow-lg:         0 8px 28px rgba(0,0,0,0.5);
 }

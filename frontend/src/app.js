@@ -991,26 +991,28 @@
 
     const isRouting = state === 'routing';
     const isAssigned = state === 'assigned' && activeAgent;
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     
-    // Larger canvas for bigger, clearer circles
-    const viewBoxSize = 320;
+    // Larger canvas with generous padding for text containment
+    const viewBoxSize = 360;
     const centerX = viewBoxSize / 2;
     const centerY = viewBoxSize / 2;
-    const hubRadius = 34;           // Larger center hub
-    const spokeLength = 105;        // Distance from hub center to specialist center
-    const nodeRadius = 26;          // Larger specialist circles
-    const labelOffset = 4;
-    const idOffset = 16;
+    const hubRadius = 38;           // Larger center hub for text
+    const spokeLength = 118;        // Distance from hub center to specialist center
+    const nodeRadius = 30;          // Larger specialist circles for text
+    const labelOffset = 3;
+    const idOffset = 15;
 
-    const idleStroke = '#94A3B8';
+    const idleStroke = isDark ? '#64748B' : '#94A3B8';
     const activeStroke = '#0D6652';
-    const dimStroke = '#CBD5E1';
+    const dimStroke = isDark ? '#334155' : '#CBD5E1';
     const emeraldFill = '#0D6652';
     const emeraldLight = '#A3D9CB';
-    const whiteFill = '#FFFFFF';
-    const slateText = '#0B1418';
-    const mutedText = '#64748B';
-    const hubIdleFill = '#F8FAFC';
+    const whiteFill = isDark ? '#0B1418' : '#FFFFFF';
+    const slateText = isDark ? '#F1F5F9' : '#0B1418';
+    const mutedText = isDark ? '#94A3B8' : '#64748B';
+    const hubIdleFill = isDark ? '#0B1418' : '#F8FAFC';
+    const hubTextColor = isRouting || isAssigned ? '#FFFFFF' : slateText;
 
     let svg = `
       <svg class="routing-svg" viewBox="0 0 ${viewBoxSize} ${viewBoxSize}" xmlns="http://www.w3.org/2000/svg">
@@ -1067,7 +1069,7 @@
         
         <text x="${centerX}" y="${centerY + 5}" text-anchor="middle" 
               font-family="IBM Plex Mono, monospace" font-size="12" font-weight="700" 
-              fill="${isRouting || isAssigned ? '#FFFFFF' : slateText}">YOUR PROMPT</text>
+              fill="${hubTextColor}">YOUR PROMPT</text>
 
         <!-- Spokes and Specialist Nodes -->
         ${specialists.map((spec, i) => {
@@ -1104,12 +1106,12 @@
               <circle cx="${nodeX}" cy="${nodeY}" r="${nodeRadius}"
                       fill="${nodeFill}" stroke="${nodeStroke}" stroke-width="${nodeStrokeWidth}"
                       class="${isRouting && !isAssigned ? 'pulse-node' : (isAssigned && isActive ? 'stroke-draw' : '')}" />
-              <text x="${nodeX}" y="${nodeY + labelOffset}" text-anchor="middle" 
-                    font-family="IBM Plex Sans, sans-serif" font-size="12" font-weight="${isAssigned && isActive ? '600' : '500'}" 
-                    fill="${shortColor}">${escapeHtml(spec.short)}</text>
+<text x="${nodeX}" y="${nodeY + labelOffset}" text-anchor="middle" 
+                      font-family="IBM Plex Sans, sans-serif" font-size="10.5" font-weight="${isAssigned && isActive ? '600' : '500'}" 
+                      fill="${shortColor}">${escapeHtml(spec.short)}</text>
               <text x="${nodeX}" y="${nodeY + idOffset}" text-anchor="middle" 
-                    font-family="IBM Plex Mono, monospace" font-size="10" 
-                    fill="${idColor}">${escapeHtml(spec.id)}</text>
+                      font-family="IBM Plex Mono, monospace" font-size="9" 
+                      fill="${idColor}">${escapeHtml(spec.id)}</text>
             </g>
           `;
         }).join('')}

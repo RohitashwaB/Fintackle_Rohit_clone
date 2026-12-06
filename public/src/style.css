@@ -96,6 +96,9 @@ html, body { height: 100%; font-family: var(--ft-font-sans); background: var(--b
 .conversation-item .conv-icon { width: 20px; height: 20px; color: var(--ft-slate); flex-shrink: 0; }
 .conversation-item.active .conv-icon { color: var(--ft-sovereign); }
 .conversation-item .conv-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conversation-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px; }
+.conv-delete { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--ft-hairline); background: transparent; color: var(--ft-slate); cursor: pointer; font-size: 18px; line-height: 1; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background var(--ft-transition), color var(--ft-transition), border-color var(--ft-transition); }
+.conv-delete:hover { background: var(--ft-risk); border-color: var(--ft-risk); color: #FFFFFF; }
 .sidebar-footer { padding: 12px 16px; border-top: 1px solid var(--ft-hairline); display: flex; flex-direction: column; gap: 12px; }
 .user-info { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: var(--ft-radius); }
 .user-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--ft-sovereign); color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 14px; border: none; cursor: pointer; flex-shrink: 0; }

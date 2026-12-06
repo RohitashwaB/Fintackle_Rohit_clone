@@ -6,6 +6,7 @@
 
   const STORAGE_KEYS = {
     conversations: 'fintackle.conversations',
+    threads: 'fintackle_threads_',
     messages: 'fintackle.messages.',
     demoSession: 'fintackle.demo.session',
     currentConversation: 'fintackle.currentConversation',
@@ -52,12 +53,11 @@
   async function init() {
     await loadSupabaseConfig();
     initSupabase();
-    checkDemoSession();
+    await checkDemoSession();
     bindLoginEvents();
     bindAppEvents();
     setupFileDropzone();
     renderExamples();
-    await loadConversations();
   }
 
   const DEMO_EMAIL = 'alex.morgan@example.com';
@@ -105,20 +105,23 @@
     }
   }
 
-  function checkDemoSession() {
+  async function checkDemoSession() {
     const demo = localStorage.getItem(STORAGE_KEYS.demoSession);
     if (demo) {
       currentUser = { id: 'demo-user', email: 'alex.morgan@example.com', user_metadata: { full_name: 'Alex Morgan', avatar_url: '' } };
       showApp();
     } else if (supabase) {
-      supabase.auth.getSession().then(({ data: { session } }) => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
         if (session?.user) {
           currentUser = session.user;
           showApp();
         } else {
           showLogin();
         }
-      }).catch(showLogin);
+      } catch {
+        showLogin();
+      }
     } else {
       showLogin();
     }
@@ -145,15 +148,10 @@
     $('#loginEmail').focus();
   }
 
-  function showApp() {
+  async function showApp() {
     $('#loginView').classList.add('hide');
     $('#appView').classList.remove('hide');
-    renderConversations();
-    if (!currentConversationId && conversations.length > 0) {
-      selectConversation(conversations[0].id);
-    } else if (!currentConversationId) {
-      newConversation();
-    }
+    await loadConversations();
     updateUserAvatar();
   }
 
@@ -268,7 +266,11 @@
       try { await supabase.auth.signOut(); } catch (e) { console.error('Sign out failed:', e); }
       localStorage.removeItem(STORAGE_KEYS.demoSession);
       currentUser = null;
-      // onAuthStateChange fires with a null session and returns to #loginView
+      conversations = [];
+      messagesCache = {};
+      currentConversationId = null;
+      // onAuthStateChange fires with a null session and returns to #loginView.
+      // Persisted conversations (localStorage + Supabase) are intentionally preserved.
     });
     $('#hideAgentBtn').addEventListener('click', () => {
       $('#inspector').classList.toggle('hide');
@@ -359,40 +361,66 @@
     }
   }
 
+  function currentUserId() {
+    return currentUser ? currentUser.id : 'demo-user';
+  }
+
+  function threadsKey() {
+    return STORAGE_KEYS.threads + currentUserId();
+  }
+
   async function loadConversations() {
-    if (supabase && currentUser && !currentUser.id.startsWith('demo-')) {
+    const uid = currentUserId();
+    const isSupabaseUser = supabase && currentUser && !currentUser.id.startsWith('demo-');
+    if (isSupabaseUser) {
       try {
         const { data, error } = await supabase
           .from('conversations')
           .select('*')
-          .eq('user_id', currentUser.id)
+          .eq('user_id', uid)
           .order('updated_at', { ascending: false });
         if (!error && data) {
           conversations = data;
-        } else {
-          loadLocalConversations();
+          data.forEach((conv) => {
+            if (conv.messages && Array.isArray(conv.messages)) {
+              messagesCache[conv.id] = conv.messages;
+            }
+          });
+          renderConversations();
+          return;
         }
       } catch (e) {
-        loadLocalConversations();
+        // fall through to localStorage if Supabase is offline or table missing
       }
-    } else {
-      loadLocalConversations();
     }
+    loadLocalConversations();
     renderConversations();
   }
 
   function loadLocalConversations() {
     try {
-      const stored = localStorage.getItem(STORAGE_KEYS.conversations);
+      const stored = localStorage.getItem(threadsKey());
       conversations = stored ? JSON.parse(stored) : [];
     } catch { conversations = []; }
   }
 
-  function saveConversations() {
+  async function saveConversations() {
+    localStorage.setItem(threadsKey(), JSON.stringify(conversations));
+    const uid = currentUserId();
     if (supabase && currentUser && !currentUser.id.startsWith('demo-')) {
-      // Supabase handles persistence via RLS
-    } else {
-      localStorage.setItem(STORAGE_KEYS.conversations, JSON.stringify(conversations));
+      try {
+        await Promise.all(conversations.map((conv) => supabase
+          .from('conversations')
+          .upsert({
+            id: conv.id,
+            user_id: uid,
+            title: conv.title,
+            messages: conv.messages || (messagesCache[conv.id] || []),
+            updated_at: conv.updated_at || new Date().toISOString(),
+          }, { onConflict: 'id' })));
+      } catch (e) {
+        console.warn('Supabase conversation upsert failed:', e);
+      }
     }
   }
 
@@ -403,18 +431,59 @@
       return;
     }
     list.innerHTML = conversations.map(conv => `
-      <button class="conversation-item ${conv.id === currentConversationId ? 'active' : ''}"
-              data-id="${escapeHtml(conv.id)}"
-              aria-current="${conv.id === currentConversationId ? 'true' : 'false'}">
-        <svg class="conv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-        </svg>
-        <span class="conv-title">${escapeHtml(conv.title || 'Untitled')}</span>
-      </button>
+      <li class="conversation-row" data-id="${escapeHtml(conv.id)}">
+        <button class="conversation-item ${conv.id === currentConversationId ? 'active' : ''}"
+                data-id="${escapeHtml(conv.id)}"
+                aria-current="${conv.id === currentConversationId ? 'true' : 'false'}">
+          <svg class="conv-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span class="conv-title">${escapeHtml(conv.title || 'Untitled')}</span>
+        </button>
+        <button class="conv-delete" data-id="${escapeHtml(conv.id)}" aria-label="Delete thread" title="Delete thread">×</button>
+      </li>
     `).join('');
     $$('#conversationsList .conversation-item').forEach(btn => {
       btn.addEventListener('click', () => selectConversation(btn.dataset.id));
     });
+    $$('#conversationsList .conv-delete').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteConversation(btn.dataset.id);
+      });
+    });
+  }
+
+  async function deleteConversation(id) {
+    if (!confirm('Delete this thread and all its messages?')) return;
+    const idx = conversations.findIndex(c => c.id === id);
+    if (idx >= 0) conversations.splice(idx, 1);
+    if (currentConversationId === id) {
+      currentConversationId = null;
+      $('#messagesList').innerHTML = '';
+      $('#conversationTitle').textContent = 'New chat';
+      $('#assignedAgent').innerHTML = `
+        <span class="agent-placeholder">Awaiting a prompt</span>
+        <p class="agent-subtext">Once you send a message, your specialist and the reason for the match will appear here.</p>
+      `;
+      $('#whyAgent').textContent = '—';
+      $('#agentModel').textContent = '—';
+      $('#decisionEngine').value = 'Drex Max Finance';
+      renderRoutingSVG(null, 'idle');
+    }
+    delete messagesCache[id];
+    localStorage.removeItem(STORAGE_KEYS.messages + id);
+    const uid = currentUserId();
+    if (supabase && currentUser && !currentUser.id.startsWith('demo-')) {
+      try { await supabase.from('conversations').delete().eq('id', id).eq('user_id', uid); } catch (e) { console.warn('Supabase conversation delete failed:', e); }
+    }
+    await saveConversations();
+    renderConversations();
+    if (!currentConversationId && conversations.length > 0) {
+      selectConversation(conversations[0].id);
+    } else if (!currentConversationId) {
+      newConversation();
+    }
   }
 
   async function selectConversation(id) {

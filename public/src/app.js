@@ -38,6 +38,8 @@
   let supabase = null;
   let supabaseConfig = null;
   let currentUser = null;
+
+  const SUPABASE_URL = 'https://ompvhaxiwwlimaawsbun.supabase.co';
   let currentConversationId = null;
   let conversations = [];
   let messagesCache = {};
@@ -85,8 +87,11 @@
   }
 
   function initSupabase() {
-    if (window.supabase && supabaseConfig?.supabase_url && supabaseConfig?.supabase_anon_key) {
-      supabase = window.supabase.createClient(supabaseConfig.supabase_url, supabaseConfig.supabase_anon_key);
+    const key = supabaseConfig?.supabase_anon_key || '';
+    if (window.supabase && SUPABASE_URL && key) {
+      supabase = window.supabase.createClient(SUPABASE_URL, key, {
+        auth: { detectSessionInUrl: true, persistSession: true, autoRefreshToken: true },
+      });
       supabase.auth.onAuthStateChange((event, session) => {
         if (session?.user) {
           currentUser = session.user;
@@ -232,6 +237,12 @@
 
     $('#googleLoginBtn').addEventListener('click', async () => {
       if (!supabase) return;
+      const loginError = $('#loginError');
+      const btn = $('#googleLoginBtn');
+      const label = btn.querySelector('.google-btn-label');
+      loginError.textContent = '';
+      btn.disabled = true;
+      if (label) label.textContent = 'Redirecting to Google…';
       try {
         const { error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
@@ -240,8 +251,9 @@
         if (error) throw error;
       } catch (err) {
         console.error('Google sign-in failed:', err);
-        const passError = $('#loginPasswordError');
-        if (passError) { passError.textContent = 'Google sign-in failed. Use demo login instead.'; $('#loginPassword').classList.add('error'); }
+        if (loginError) loginError.textContent = err?.message || 'Google sign-in failed.';
+        btn.disabled = false;
+        if (label) label.textContent = 'Continue with Google';
       }
     });
   }
@@ -254,6 +266,8 @@
     $('#signOutBtn').addEventListener('click', async () => {
       if (!supabase) return;
       try { await supabase.auth.signOut(); } catch (e) { console.error('Sign out failed:', e); }
+      localStorage.removeItem(STORAGE_KEYS.demoSession);
+      currentUser = null;
       // onAuthStateChange fires with a null session and returns to #loginView
     });
     $('#hideAgentBtn').addEventListener('click', () => {

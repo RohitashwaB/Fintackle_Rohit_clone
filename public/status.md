@@ -6,7 +6,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
 - **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, **upgraded circular radial routing visualization (idle/routing/assigned states with emerald pulse & spoke-travel animations)**, **full-bleed prism hero artwork on login**, **spacious inspector panel with metadata rows**, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-12-06 (Inspector + routing SVG clipping fix, auto-locked decision engine, removed demo sample files with clean drag-and-drop staging; synced frontend/ → public/)
+- **Last updated:** 2026-12-06 (Google OAuth auth-flow hardening: strict Supabase URL, createClient with detectSessionInUrl/persistSession/autoRefreshToken, #googleLoginBtn loading state + visible #loginError, post-OAuth return via getSession/onAuthStateChange, sign-out returns to loginView; synced frontend/ → public/)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -54,7 +54,12 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 ## Work log
 
-### 2026-12-06: Inspector/routing clipping fix + auto-locked decision engine + clean drag-and-drop attach (Kilo Code)
+### 2026-12-06: Google OAuth auth-flow hardening (Kilo Code)
+- `frontend/src/app.js`: Added strict `SUPABASE_URL = 'https://ompvhaxiwwlimaawsbun.supabase.co'` constant; `initSupabase()` now creates the client via `window.supabase.createClient(SUPABASE_URL, key, { auth: { detectSessionInUrl: true, persistSession: true, autoRefreshToken: true } })` so the post-OAuth redirect (`#access_token`/`?code=`) is detected on page load; `checkDemoSession()` → `supabase.auth.getSession()` shows `#appView` when a Google session is active; `onAuthStateChange` populates sidebar profile (`.user-name` from `user_metadata.full_name || email`, `.user-avatar` initials, `.user-workspace` email) and `showLogin()` on sign-out; `#signOutBtn` calls `supabase.auth.signOut()` and clears local session state.
+- `frontend/src/app.js`: `#googleLoginBtn` click handler now shows "Redirecting to Google…", disables the button, calls `supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })`, and surfaces any `error.message` into `#loginError` (never fails silently).
+- `frontend/index.html`: Added `<p id="loginError" class="field-error" aria-live="polite"></p>` to the login form. `@supabase/supabase-js@2` CDN loads before `src/app.js`.
+- Fixed `ompvhaxiwwlimaawsbun` → `ompvhaxiwwlimaawsbun` Supabase URL typo in `backend/.env` and `backend/.env.bak`; `/api/config` now returns the strict URL.
+- Synced `frontend/` → `public/` (`diff -r frontend/ public/` clean). Restarted `venv/bin/python -u backend/fintackle_server.py` on `:8080`; verified `/health`→ok, `/`→200 with Google button/sign-out/loginError markup, `/api/config` returns strict URL, `/src/app.js`+`/src/style.css`→200. Not verified: live browser OAuth redirect end-to-end (no headless browser; Supabase redirect URL must be configured in the Supabase dashboard) and real Vercel deploy.
 - `frontend/src/style.css`: `#inspector` padding set to balanced `20px 24px` with `box-sizing: border-box` (both declarations); added `.decision-engine-badge`, `.file-type-badge`, `.file-dropzone.drag-over` (emerald `#0D6652` border, tinted bg, subtle scale).
 - `frontend/src/app.js` `renderRoutingSVG`: viewBox expanded to `400x400` with center 200/200, reduced `spokeLength` 110, `nodeRadius` 28, `labelOffset` 2, `idOffset` 11 so all labels sit inside with safe margin; shrank fonts — `YOUR PROMPT` 8px, specialist short titles 8px, `IDX-01..IDX-07` 7.5px.
 - `frontend/src/app.js` decision engine: removed manual `<select>` change listener; added `setDecisionEngine(engine)` that updates hidden `#decisionEngine` value and read-only `#decisionEngineDisplay` (`"Drex Max Finance"` / `"Gemini decision API (File context)"`); engine auto-selected by attachment count (`attachments.length > 0` → Gemini, else Drex) in `updateAttachmentsUI`, `handleSendMessage`, and `updateInspector`; `#clarificationEngine` reflects the auto-chosen engine.

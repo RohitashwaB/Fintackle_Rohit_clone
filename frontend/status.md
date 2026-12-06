@@ -6,7 +6,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
 - **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, **upgraded circular radial routing visualization (idle/routing/assigned states with emerald pulse & spoke-travel animations)**, **full-bleed prism hero artwork on login**, **spacious inspector panel with metadata rows**, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-12-01 (Circular radial routing + full-bleed login prism + paperclip attach icon)
+- **Last updated:** 2026-12-06 (Inspector + routing SVG clipping fix, auto-locked decision engine, removed demo sample files with clean drag-and-drop staging; synced frontend/ → public/)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -53,6 +53,20 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - Prototype HTML is the layout source of truth until the PNGs can be compared by a human
 
 ## Work log
+
+### 2026-12-06: Inspector/routing clipping fix + auto-locked decision engine + clean drag-and-drop attach (Kilo Code)
+- `frontend/src/style.css`: `#inspector` padding set to balanced `20px 24px` with `box-sizing: border-box` (both declarations); added `.decision-engine-badge`, `.file-type-badge`, `.file-dropzone.drag-over` (emerald `#0D6652` border, tinted bg, subtle scale).
+- `frontend/src/app.js` `renderRoutingSVG`: viewBox expanded to `400x400` with center 200/200, reduced `spokeLength` 110, `nodeRadius` 28, `labelOffset` 2, `idOffset` 11 so all labels sit inside with safe margin; shrank fonts — `YOUR PROMPT` 8px, specialist short titles 8px, `IDX-01..IDX-07` 7.5px.
+- `frontend/src/app.js` decision engine: removed manual `<select>` change listener; added `setDecisionEngine(engine)` that updates hidden `#decisionEngine` value and read-only `#decisionEngineDisplay` (`"Drex Max Finance"` / `"Gemini decision API (File context)"`); engine auto-selected by attachment count (`attachments.length > 0` → Gemini, else Drex) in `updateAttachmentsUI`, `handleSendMessage`, and `updateInspector`; `#clarificationEngine` reflects the auto-chosen engine.
+- `frontend/index.html`: inspector decision engine replaced `<select>` with hidden `<input id="decisionEngine">` + `<span id="decisionEngineDisplay">` read-only badge; attach modal `#fileDropzone` — removed `.sample-folder`, `/ Quarter-end close`, `#fileGrid` and all `SAMPLE_FILES`/`renderSampleFiles` demo fixtures; `setupFileDropzone` uses a drag-depth counter with `dragenter`/`dragover`/`dragleave`/`drop` (`preventDefault`+`stopPropagation`, no flicker on child elements), `window` `dragover`/`drop` blocked to prevent tab navigation, click-to-browse, multi-file select, per-file Remove button, `#attachConfirmBtn` enabled on ≥1 staged file, staged files cleared on cancel and after attach.
+- Removed `SAMPLE_FILES` constant, `renderSampleFiles`, and its init call; `renderSelectedFiles`/`resetAttachmentModal`/`updateAttachConfirm`/`confirmAttachments` now operate only on real `selectedUploadedFiles`.
+- Synced `frontend/` → `public/` (`diff -r frontend/ public/` clean). Restarted `venv/bin/python -u backend/fintackle_server.py` on `:8080`; verified `/health`→ok, `/`→200, routing/viewBox/decision-engine/no-demo-files present in served markup, `/src/app.js`+`/src/style.css`→200. Not verified: live browser drag/drop and file-attach routing (no headless browser).
+
+### 2026-12-06: Google OAuth "Continue with Google" sign-in (Kilo Code)
+- `frontend/index.html`: Added full-width **Continue with Google** button (`id="googleLoginBtn"`, `type="button"`) with the official multi-color Google `G` SVG directly below the Log in button inside `.login-form-wrap`, preceded by an "or" divider; added **Sign out** ghost button (`id="signOutBtn"`) in the sidebar footer next to the user avatar.
+- `frontend/src/style.css`: Styled `.login-divider` and `.btn-google` (white background, hairline border, hover tint) and `.btn-sign-out` (risk-colored ghost).
+- `frontend/src/app.js`: Wired `#googleLoginBtn` to `supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })`; `initSupabase()`/`onAuthStateChange` already drive `showApp()` → `updateUserAvatar()`, which now populates `.user-name` (full name from `user_metadata`), `.user-avatar` initials, and `.user-workspace` (email); `#signOutBtn` calls `supabase.auth.signOut()` and the auth state change returns cleanly to `#loginView`. Email/password demo login (`alex.morgan@example.com`) preserved as the offline/local fallback.
+- Synced `frontend/` → `public/` (`diff -r frontend/ public/` clean). Restarted `venv/bin/python -u backend/fintackle_server.py` on `:8080`; verified `/health`→ok, `/`→200 with Google button + sign-out markup, `/api/config` returns Supabase keys, `/src/app.js` and `/src/style.css`→200. Not verified: live browser OAuth redirect (no headless browser) and real Vercel deploy.
 
 ### 2026-12-01: Upgraded circular radial routing + full-bleed login prism + paperclip attach icon (Kilo Code)
 - `frontend/index.html`: Login right column (`login-right`) now displays **only** the full-bleed `login-hero-prism.jpg` (`object-fit: cover; width: 100%; height: 100%`) — removed floating card wrapper, SYSTEM-1 ROUTING eyebrow, headline, and subtitle. Chat composer `#attachBtn` SVG replaced with crisp diagonal paperclip (`viewBox="0 0 24 24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"`).

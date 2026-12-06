@@ -11,15 +11,6 @@
     currentConversation: 'fintackle.currentConversation',
   };
 
-  const SAMPLE_FILES = [
-    { name: 'Q3 close.xlsx', type: 'XLSX', icon: 'table', size: '24 KB', sample: true },
-    { name: 'Q3 ledger.csv', type: 'CSV', icon: 'table', size: '8 KB', sample: true },
-    { name: 'Q3 report.pdf', type: 'PDF', icon: 'file-text', size: '156 KB', sample: true },
-    { name: 'Review notes.docx', type: 'DOCX', icon: 'file-text', size: '42 KB', sample: true },
-    { name: 'Q3.png', type: 'PNG', icon: 'image', size: '312 KB', sample: true },
-    { name: 'Locked report.pdf', type: 'PDF', icon: 'lock', size: '89 KB', sample: true, locked: true },
-  ];
-
   const EXAMPLE_PROMPTS = [
     'Compare actual Q3 revenue with plan. Which month drove the variance?',
     'Current assets are $180,000 and current liabilities are $125,000. What is our working capital?',
@@ -63,7 +54,6 @@
     bindLoginEvents();
     bindAppEvents();
     setupFileDropzone();
-    renderSampleFiles();
     renderExamples();
     await loadConversations();
   }
@@ -239,12 +229,32 @@
         btn.setAttribute('aria-pressed', isPassword);
       });
     });
+
+    $('#googleLoginBtn').addEventListener('click', async () => {
+      if (!supabase) return;
+      try {
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: { redirectTo: window.location.origin },
+        });
+        if (error) throw error;
+      } catch (err) {
+        console.error('Google sign-in failed:', err);
+        const passError = $('#loginPasswordError');
+        if (passError) { passError.textContent = 'Google sign-in failed. Use demo login instead.'; $('#loginPassword').classList.add('error'); }
+      }
+    });
   }
 
   function bindAppEvents() {
     $('#newChatBtn').addEventListener('click', newConversation);
     $('#hideHistoryBtn').addEventListener('click', () => {
       $('#sidebar').classList.toggle('collapsed');
+    });
+    $('#signOutBtn').addEventListener('click', async () => {
+      if (!supabase) return;
+      try { await supabase.auth.signOut(); } catch (e) { console.error('Sign out failed:', e); }
+      // onAuthStateChange fires with a null session and returns to #loginView
     });
     $('#hideAgentBtn').addEventListener('click', () => {
       $('#inspector').classList.toggle('hide');
@@ -265,11 +275,6 @@
       }
     });
     $('#exampleBtn').addEventListener('click', toggleExamplePopover);
-    $('#decisionEngine').addEventListener('change', () => {
-      if (currentConversationId) {
-        saveConversationMeta({ decisionEngine: $('#decisionEngine').value });
-      }
-    });
     document.addEventListener('click', (e) => {
       if (!e.target.closest('#examplePopover') && !e.target.closest('#exampleBtn')) {
         $('#examplePopover').classList.add('hide');
@@ -335,6 +340,8 @@
       const initials = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
       $('#userAvatarBtn').innerHTML = `<span>${escapeHtml(initials)}</span>`;
       $$('.user-name').forEach(el => el.textContent = escapeHtml(name));
+      $$('.user-workspace').forEach(el => el.textContent = currentUser.email || 'Personal workspace');
+      $('#userAvatarBtn').setAttribute('aria-label', escapeHtml(name + ', ' + (currentUser.email || 'Personal workspace')));
     }
   }
 
@@ -593,17 +600,15 @@
 
   function setupFileDropzone() {
     const dz = $('#fileDropzone');
-    ['dragenter', 'dragover'].forEach(evt => {
-      dz.addEventListener(evt, (e) => { e.preventDefault(); dz.classList.add('drag-active'); });
-    });
-    ['dragleave', 'drop'].forEach(evt => {
-      dz.addEventListener(evt, (e) => { e.preventDefault(); dz.classList.remove('drag-active'); });
-    });
-    dz.addEventListener('drop', (e) => {
-      const files = Array.from(e.dataTransfer.files);
-      processUploadedFiles(files);
-    });
+    let dragCount = 0;
+    dz.addEventListener('dragenter', (e) => { e.preventDefault(); e.stopPropagation(); dragCount++; dz.classList.add('drag-over'); });
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); dragCount++; dz.classList.add('drag-over'); });
+    dz.addEventListener('dragleave', (e) => { e.preventDefault(); e.stopPropagation(); dragCount--; if (dragCount <= 0) dz.classList.remove('drag-over'); });
+    dz.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); dragCount = 0; dz.classList.remove('drag-over'); processUploadedFiles(Array.from(e.dataTransfer.files)); });
     dz.addEventListener('click', () => $('#fileInput').click());
+    // Never let a dragged file navigate the browser tab anywhere on the page.
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => e.preventDefault());
   }
 
   function processUploadedFiles(files) {
@@ -618,32 +623,6 @@
     updateAttachConfirm();
   }
 
-  function renderSampleFiles() {
-    const grid = $('#fileGrid');
-    grid.innerHTML = SAMPLE_FILES.map((f, i) => `
-      <label class="sample-file ${f.selected ? 'selected' : ''}" data-index="${i}">
-        <input type="checkbox" ${f.locked ? 'disabled' : ''} ${f.selected ? 'checked' : ''}>
-        <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          ${getFileIcon(f.icon)}
-        </svg>
-        <span class="file-name">${escapeHtml(f.name)}</span>
-        <span class="file-type">${escapeHtml(f.type)}</span>
-      </label>
-    `).join('');
-    $$('#fileGrid .sample-file').forEach(label => {
-      label.addEventListener('click', (e) => {
-        if (e.target.type === 'checkbox') return;
-        const idx = parseInt(label.dataset.index);
-        const file = SAMPLE_FILES[idx];
-        if (file.locked) return;
-        file.selected = !file.selected;
-        label.classList.toggle('selected', file.selected);
-        label.querySelector('input').checked = file.selected;
-        updateAttachConfirm();
-      });
-    });
-  }
-
   function getFileIcon(type) {
     switch (type) {
       case 'table': return '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>';
@@ -655,35 +634,29 @@
 
   function renderSelectedFiles() {
     const container = $('#selectedFiles');
-    const allSelected = [
-      ...SAMPLE_FILES.filter(f => f.selected).map(f => ({ ...f, sample: true })),
-      ...selectedUploadedFiles.map(f => ({ name: f.name, type: f.name.split('.').pop().toUpperCase(), size: formatFileSize(f.size), file: f, sample: false }))
-    ];
-    if (!allSelected.length) { container.classList.add('hide'); return; }
+    if (!selectedUploadedFiles.length) { container.classList.add('hide'); return; }
     container.classList.remove('hide');
-    container.innerHTML = allSelected.map((f, i) => `
-      <div class="selected-file-row">
-        <div class="selected-file-info">
-          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${getFileIcon(getIconType(f.type))}</svg>
-          <span class="name">${escapeHtml(f.name)}</span>
-          <span class="size">${f.size}</span>
+    container.innerHTML = selectedUploadedFiles.map((f, i) => {
+      const type = f.name.split('.').pop().toUpperCase();
+      return `
+        <div class="selected-file-row">
+          <div class="selected-file-info">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${getFileIcon(getIconType(type))}</svg>
+            <span class="name">${escapeHtml(f.name)}</span>
+            <span class="size">${formatFileSize(f.size)}</span>
+            <span class="file-type-badge">${escapeHtml(type)}</span>
+          </div>
+          <button type="button" class="btn-remove" data-idx="${i}" aria-label="Remove ${escapeHtml(f.name)}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
         </div>
-        <button type="button" class="btn-remove" data-idx="${i}" data-sample="${f.sample}" aria-label="Remove ${escapeHtml(f.name)}">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
-      </div>
-    `).join('');
+      `;
+    }).join('');
     $$('#selectedFiles .btn-remove').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const idx = parseInt(btn.dataset.idx);
-        const sample = btn.dataset.sample === 'true';
-        if (sample) {
-          SAMPLE_FILES[idx].selected = false;
-        } else {
-          selectedUploadedFiles.splice(idx - SAMPLE_FILES.filter(f => f.selected).length, 1);
-        }
-        renderSampleFiles();
+        selectedUploadedFiles.splice(idx, 1);
         renderSelectedFiles();
         updateAttachConfirm();
       });
@@ -704,26 +677,29 @@
   }
 
   function updateAttachConfirm() {
-    const hasFiles = SAMPLE_FILES.some(f => f.selected) || selectedUploadedFiles.length > 0;
-    $('#attachConfirmBtn').disabled = !hasFiles;
+    $('#attachConfirmBtn').disabled = selectedUploadedFiles.length === 0;
   }
 
   function confirmAttachments() {
-    attachments = [
-      ...SAMPLE_FILES.filter(f => f.selected).map(f => ({ filename: f.name, type: f.type, sample: true })),
-      ...selectedUploadedFiles.map(f => ({ filename: f.name, type: f.name.split('.').pop().toUpperCase(), sample: false, file: f })),
-    ];
+    attachments = selectedUploadedFiles.map(f => ({ filename: f.name, type: f.name.split('.').pop().toUpperCase(), sample: false, file: f }));
     $('#attachmentModal').close();
     updateAttachmentsUI();
+    resetAttachmentModal();
   }
 
   function resetAttachmentModal() {
-    SAMPLE_FILES.forEach(f => f.selected = false);
     selectedUploadedFiles = [];
-    renderSampleFiles();
     renderSelectedFiles();
     updateAttachConfirm();
     $('#fileInput').value = '';
+  }
+
+  function setDecisionEngine(engine) {
+    $('#decisionEngine').value = engine;
+    const display = $('#decisionEngineDisplay');
+    if (display) {
+      display.textContent = engine === 'Gemini decision API' ? 'Gemini decision API (File context)' : 'Drex Max Finance';
+    }
   }
 
   function updateAttachmentsUI() {
@@ -753,7 +729,7 @@
       });
     });
     updateSendButton();
-    $('#decisionEngine').value = attachments.length > 0 ? 'Gemini decision API' : 'Drex Max Finance';
+    setDecisionEngine(attachments.length > 0 ? 'Gemini decision API' : 'Drex Max Finance');
   }
 
   function getLockedAgentForConversation(convId) {
@@ -796,7 +772,7 @@
     }
 
     const decisionEngine = attachmentData.length > 0 ? 'Gemini decision API' : 'Drex Max Finance';
-    $('#decisionEngine').value = decisionEngine;
+    setDecisionEngine(decisionEngine);
 
     if (!override) {
       $('#chatInput').value = '';
@@ -973,7 +949,7 @@
     `;
     $('#whyAgent').textContent = data.routing_reason || '—';
     $('#agentModel').textContent = data.agent_model || '—';
-    $('#decisionEngine').value = data.decision_engine || 'Drex Max Finance';
+    setDecisionEngine(data.decision_engine || 'Drex Max Finance');
     renderRoutingSVG(agent, 'assigned');
   }
 
@@ -993,15 +969,15 @@
     const isAssigned = state === 'assigned' && activeAgent;
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     
-    // Larger canvas with generous padding for text containment
-    const viewBoxSize = 360;
+    // Safe internal margin so no label touches the viewBox edge
+    const viewBoxSize = 400;
     const centerX = viewBoxSize / 2;
     const centerY = viewBoxSize / 2;
-    const hubRadius = 38;           // Larger center hub for text
-    const spokeLength = 118;        // Distance from hub center to specialist center
-    const nodeRadius = 30;          // Larger specialist circles for text
-    const labelOffset = 3;
-    const idOffset = 15;
+    const hubRadius = 34;
+    const spokeLength = 110;
+    const nodeRadius = 28;
+    const labelOffset = 2;
+    const idOffset = 11;
 
     const idleStroke = isDark ? '#64748B' : '#94A3B8';
     const activeStroke = '#0D6652';
@@ -1067,8 +1043,8 @@
         <circle cx="${centerX}" cy="${centerY}" r="${hubRadius}" class="pulse-ring" />
         ` : ''}
         
-        <text x="${centerX}" y="${centerY + 5}" text-anchor="middle" 
-              font-family="IBM Plex Mono, monospace" font-size="12" font-weight="700" 
+        <text x="${centerX}" y="${centerY + 4}" text-anchor="middle" 
+              font-family="IBM Plex Mono, monospace" font-size="8" font-weight="600" 
               fill="${hubTextColor}">YOUR PROMPT</text>
 
         <!-- Spokes and Specialist Nodes -->
@@ -1107,10 +1083,10 @@
                       fill="${nodeFill}" stroke="${nodeStroke}" stroke-width="${nodeStrokeWidth}"
                       class="${isRouting && !isAssigned ? 'pulse-node' : (isAssigned && isActive ? 'stroke-draw' : '')}" />
 <text x="${nodeX}" y="${nodeY + labelOffset}" text-anchor="middle" 
-                      font-family="IBM Plex Sans, sans-serif" font-size="10.5" font-weight="${isAssigned && isActive ? '600' : '500'}" 
+                      font-family="IBM Plex Sans, sans-serif" font-size="8" font-weight="${isAssigned && isActive ? '600' : '500'}" 
                       fill="${shortColor}">${escapeHtml(spec.short)}</text>
               <text x="${nodeX}" y="${nodeY + idOffset}" text-anchor="middle" 
-                      font-family="IBM Plex Mono, monospace" font-size="9" 
+                      font-family="IBM Plex Mono, monospace" font-size="7.5" 
                       fill="${idColor}">${escapeHtml(spec.id)}</text>
             </g>
           `;

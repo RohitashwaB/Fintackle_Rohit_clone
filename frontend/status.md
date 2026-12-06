@@ -6,7 +6,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
 - **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, **upgraded circular radial routing visualization (idle/routing/assigned states with emerald pulse & spoke-travel animations)**, **full-bleed prism hero artwork on login**, **spacious inspector panel with metadata rows**, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-12-06 (Persistent per-user conversation history: threads keyed by user id (fintackle_threads_<userId>), saved to localStorage + Supabase conversations upsert, restored on sign-in, preserved across sign-out, delete-thread support; synced frontend/ → public/)
+- **Last updated:** 2026-12-06 (Visual refinements: enlarged routing diagram in inspector with tighter viewBox padding + larger hub/outer node radii and bumped label sizes; Sign out button kept on one line via white-space: nowrap/flex-shrink: 0; synced frontend/ → public/)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -53,6 +53,11 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - Prototype HTML is the layout source of truth until the PNGs can be compared by a human
 
 ## Work log
+
+### 2026-12-06: Visual refinements — enlarged routing diagram + sign-out one-line (Kilo Code)
+- `frontend/src/style.css`: `.routing-svg-container` set to `width: 100%; max-width: 320px; min-height: 290px; margin: 12px auto;` so the radial graph fills the inspector width; `.btn-sign-out` given `white-space: nowrap; flex-shrink: 0;` so `"Sign out"` never wraps on narrow viewports.
+- `frontend/src/app.js` `renderRoutingSVG`: tightened SVG `viewBox` padding (viewBoxSize `308` vs `400`, center 154/154) for ~15px safe margin; center `YOUR PROMPT` node kept `hubRadius=34`; outer specialist nodes `nodeRadius=25`; bumped label sizes — specialist short title `9px`, `IDX-01..IDX-07` id `8px`, `YOUR PROMPT` `8px`.
+- Synced `frontend/` → `public/` (`diff -r frontend/ public/` clean). Restarted `venv/bin/python -u backend/fintackle_server.py` on `:8080`; verified `/health`→ok, `/`→200, app.js/style.css→200, served markup carries the new container/viewBox/radii/font-size values. Not verified: pixel-perfect label containment (no headless browser).
 
 ### 2026-12-06: Persistent per-user conversation history (Kilo Code)
 - `frontend/src/app.js`: Keyed conversations by authenticated user id (`session?.user?.id || 'demo-user'`); storage key `fintackle_threads_<userId>` via `threadsKey()`; `loadConversations()` reads from Supabase `conversations` table (`select('*').eq('user_id', ...)`) with localStorage fallback when offline or table missing, and populates `messagesCache` from restored `messages`; `saveConversations()` writes localStorage and upserts `{ id, user_id, title, messages, updated_at }` to Supabase `conversations`.

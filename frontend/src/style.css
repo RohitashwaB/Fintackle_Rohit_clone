@@ -109,7 +109,7 @@ html, body { height: 100%; font-family: var(--ft-font-sans); background: var(--b
 .btn-hide-history { justify-content: flex-start; padding: 10px 12px; color: var(--ft-slate); border-radius: var(--ft-radius); }
 .btn-hide-history:hover { background: rgba(11,20,24,0.05); color: var(--ft-carbon); }
 .btn-hide-history .icon { width: 18px; height: 18px; color: var(--ft-slate); }
-.btn-sign-out { color: var(--ft-risk); }
+.btn-sign-out { color: var(--ft-risk); white-space: nowrap; flex-shrink: 0; }
 .btn-sign-out:hover:not(:disabled) { background: var(--ft-risk); color: #FFFFFF; }
 
 /* ===== CHAT HEADER ===== */
@@ -211,7 +211,7 @@ html, body { height: 100%; font-family: var(--ft-font-sans); background: var(--b
 .agent-id { font-family: var(--ft-font-mono); font-size: 12px; color: var(--ft-sovereign); margin-bottom: 8px; display: block; }
 .agent-subtext { font-size: 13px; color: var(--ft-slate); line-height: 1.5; }
 .agent-placeholder { color: var(--ft-slate); font-style: italic; }
-.routing-svg-container { background: transparent; border: none; border-radius: 0; position: relative; overflow: visible; height: auto; min-height: 340px; margin-top: 4px; }
+.routing-svg-container { background: transparent; border: none; border-radius: 0; position: relative; overflow: visible; width: 100%; max-width: 320px; min-height: 290px; margin: 12px auto; }
 .routing-svg { width: 100%; height: auto; display: block; }
 .why-agent { font-size: 13px; color: var(--ft-slate); line-height: 1.6; margin-top: 4px; min-width: 0; }
 .metadata-row { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }

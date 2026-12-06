@@ -1053,12 +1053,12 @@
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     
     // Safe internal margin so no label touches the viewBox edge
-    const viewBoxSize = 400;
+    const viewBoxSize = 308;
     const centerX = viewBoxSize / 2;
     const centerY = viewBoxSize / 2;
     const hubRadius = 34;
     const spokeLength = 110;
-    const nodeRadius = 28;
+    const nodeRadius = 25;
     const labelOffset = 2;
     const idOffset = 11;
 
@@ -1166,10 +1166,10 @@
                       fill="${nodeFill}" stroke="${nodeStroke}" stroke-width="${nodeStrokeWidth}"
                       class="${isRouting && !isAssigned ? 'pulse-node' : (isAssigned && isActive ? 'stroke-draw' : '')}" />
 <text x="${nodeX}" y="${nodeY + labelOffset}" text-anchor="middle" 
-                      font-family="IBM Plex Sans, sans-serif" font-size="8" font-weight="${isAssigned && isActive ? '600' : '500'}" 
+                      font-family="IBM Plex Sans, sans-serif" font-size="9" font-weight="${isAssigned && isActive ? '600' : '500'}" 
                       fill="${shortColor}">${escapeHtml(spec.short)}</text>
               <text x="${nodeX}" y="${nodeY + idOffset}" text-anchor="middle" 
-                      font-family="IBM Plex Mono, monospace" font-size="7.5" 
+                      font-family="IBM Plex Mono, monospace" font-size="8" 
                       fill="${idColor}">${escapeHtml(spec.id)}</text>
             </g>
           `;

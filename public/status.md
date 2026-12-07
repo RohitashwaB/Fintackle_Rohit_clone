@@ -6,7 +6,7 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 
 - **Project:** JEV-based router (Fintackle), CSE299 project
 - **Stage:** Live Figma-ported 7-specialist System-1 backend with Supabase Auth, Drex Max Finance routing, file attachments, clarification handling, **upgraded circular radial routing visualization (idle/routing/assigned states with emerald pulse & spoke-travel animations)**, **full-bleed prism hero artwork on login**, **spacious inspector panel with metadata rows**, SQLite persistence, and ThreadingHTTPServer for concurrent request stability
-- **Last updated:** 2026-12-06 (Visual refinements: enlarged routing diagram in inspector with tighter viewBox padding + larger hub/outer node radii and bumped label sizes; Sign out button kept on one line via white-space: nowrap/flex-shrink: 0; synced frontend/ → public/)
+- **Last updated:** 2026-12-07 (Dify attachment injection: frontend stores base64 on pending attachment via FileReader and always sends attachments in /api/chat body; backend decodes base64, extracts text up to 60k chars, injects into Dify query string + inputs, logs [Dify] Sending attachment ...; synced frontend/ → public/)
 - **Run locally:** Start `backend/fintackle_server.py` (port 8080), then open `frontend/index.html` or `http://localhost:8080`
 - **Deploy:** GitHub Pages via `.github/workflows/pages.yml` (needs Settings, Pages, Source: GitHub Actions). Not pushed yet.
 
@@ -53,6 +53,11 @@ Read this first. Update it last. Newest log entries go at the top of the log.
 - Prototype HTML is the layout source of truth until the PNGs can be compared by a human
 
 ## Work log
+
+### 2026-12-07: Dify attachment injection — file content always sent in /api/chat query (Kilo Code)
+- `frontend/src/app.js`: `processUploadedFiles()` now reads each selected file via `FileReader` (`readAsDataURL`) immediately on selection and stores `{ filename, mime_type, base64 }` on the pending attachment object (no /tmp dependency). `confirmAttachments()` maps pending files to `{ filename, type, mime_type, base64 }`. `handleSendMessage()` builds `attachmentData` from the stored base64 (no re-reading) and ALWAYS includes `attachments: attachmentData` in the `/api/chat` JSON body; pending attachments are cleared only after the `fetch()` request is dispatched.
+- `backend/fintackle_server.py` (inherited by `api/index.py`): `execute_dify(spec, prompt, attachments_text, filename=None)` now truncates extracted text to ~60,000 chars, puts it in both `inputs.attachments` AND directly in the `query` string as `[Attached File: <filename>]\n<extracted_text>\n\nUser Question: <prompt>` so every specialist (IDX-01..IDX-07) receives the file data regardless of Dify prompt template; logs `[Dify] Sending attachment '<filename>' (<N> chars) in query` to stdout/server.log. `handle_chat()` merges `attachments_data` (parsed_text) with base64 attachments, reads `base64` or `content` for extraction, tracks `primary_filename`, and passes it to `execute_specialist` → `execute_dify`.
+- Verified locally: `POST /api/chat` with a base64-encoded CSV → server.log shows `[Dify] Sending attachment 'store_sales.csv' (88 chars) in query`; chatbot correctly computed total **6,000** from the attached file (`dify:IDX-03`).
 
 ### 2026-12-06: Visual refinements — enlarged routing diagram + sign-out one-line (Kilo Code)
 - `frontend/src/style.css`: `.routing-svg-container` set to `width: 100%; max-width: 320px; min-height: 290px; margin: 12px auto;` so the radial graph fills the inspector width; `.btn-sign-out` given `white-space: nowrap; flex-shrink: 0;` so `"Sign out"` never wraps on narrow viewports.

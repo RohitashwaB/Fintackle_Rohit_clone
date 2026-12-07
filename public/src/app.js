@@ -694,16 +694,35 @@
     window.addEventListener('drop', (e) => e.preventDefault());
   }
 
-  function processUploadedFiles(files) {
+  async function processUploadedFiles(files) {
     const validTypes = ['.xlsx', '.xls', '.csv', '.pdf', '.docx', '.png', '.jpg', '.jpeg'];
+    const pending = [];
     files.forEach(file => {
       const ext = file.name.toLowerCase().substring(file.name.lastIndexOf('.'));
       if (!validTypes.includes(ext)) return;
       if (selectedUploadedFiles.some(f => f.name === file.name && f.size === file.size)) return;
-      selectedUploadedFiles.push(file);
+      pending.push(readFileAsBase64(file).then(({ mime_type, base64 }) => {
+        selectedUploadedFiles.push({ name: file.name, size: file.size, mime_type, base64 });
+      }));
     });
+    await Promise.all(pending);
     renderSelectedFiles();
     updateAttachConfirm();
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result;
+        resolve({
+          mime_type: file.type || 'application/octet-stream',
+          base64: dataUrl.split(',')[1],
+        });
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
   }
 
   function getFileIcon(type) {
@@ -764,7 +783,13 @@
   }
 
   function confirmAttachments() {
-    attachments = selectedUploadedFiles.map(f => ({ filename: f.name, type: f.name.split('.').pop().toUpperCase(), sample: false, file: f }));
+    attachments = selectedUploadedFiles.map(f => ({
+      filename: f.name,
+      type: f.name.split('.').pop().toUpperCase(),
+      mime_type: f.mime_type,
+      base64: f.base64,
+      sample: false,
+    }));
     $('#attachmentModal').close();
     updateAttachmentsUI();
     resetAttachmentModal();
@@ -844,14 +869,20 @@
     $('#sendBtn').disabled = true;
 
     // Build the attachment payload BEFORE clearing attachments (fixes empty-send wipe).
+    // base64 was already read at selection time (processUploadedFiles) — no /tmp dependency.
     let attachmentData;
     if (overrideAttachments) {
       attachmentData = overrideAttachments;
     } else {
-      attachmentData = await Promise.all(attachments.map(async a => {
+      attachmentData = attachments.map(a => {
         if (a.sample) return { filename: a.filename, type: a.type };
-        return { filename: a.filename, type: a.type, content: await fileToBase64(a.file) };
-      }));
+        return {
+          filename: a.filename,
+          type: a.type,
+          mime_type: a.mime_type,
+          base64: a.base64,
+        };
+      });
     }
 
     const decisionEngine = attachmentData.length > 0 ? 'Gemini decision API' : 'Drex Max Finance';
@@ -872,10 +903,6 @@
     };
     await saveMessage(currentConversationId, userMsg);
     renderMessages(messagesCache[currentConversationId]);
-    if (!override) {
-      updateAttachmentsUI();
-      attachments = [];
-    }
 
     showTyping(true);
     renderRoutingSVG(null, 'routing');
@@ -886,11 +913,18 @@
         body.forcedAgentId = forcedAgentId;
       }
 
-      const res = await fetch('/api/chat', {
+      const fetchPromise = fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
+      // Clear pending attachments only after the request is dispatched.
+      if (!override) {
+        attachments = [];
+        updateAttachmentsUI();
+      }
+
+      const res = await fetchPromise;
 
       const data = await res.json();
       showTyping(false);

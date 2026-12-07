@@ -332,19 +332,28 @@ def score_specialists_with_nace(prompt, attachments_text, decision_engine):
         print(f"NaceClient error: {e}, falling back to keyword scoring")
         return keyword_score_specialists(prompt, attachments_text)
 
-def execute_dify(spec, prompt, attachments_text):
+def execute_dify(spec, prompt, attachments_text, filename=None):
     key = get_dify_key(spec["id"])
     if not key:
         return None
     headers = {"Authorization": f"Bearer {key}"}
     url = f"{DIFY_BASE_URL}/chat-messages"
+    # Extract file content (up to ~60,000 chars so Dify context limits aren't exceeded).
+    extracted = (attachments_text or "")[:60000]
+    # Build the query so the extracted file content travels INSIDE query (not just inputs,
+    # which Dify workflows may ignore). Every specialist (IDX-01..IDX-07) receives the data.
+    query_parts = []
+    if extracted:
+        query_parts.append(f"[Attached File: {filename or 'uploaded_file'}]\n{extracted}")
+    query_parts.append(f"User Question: {prompt}")
+    query = "\n\n".join(query_parts)
     payload = {
-        "inputs": {"attachments": (attachments_text or "")[:2000]},
-        "query": prompt,
+        "inputs": {"attachments": extracted},
+        "query": query,
         "response_mode": "streaming",
         "user": "fintackle-user",
     }
-    print(f"[DIFY_DISPATCH] specialist={spec['id']} prompt_len={len(prompt)}")
+    print(f"[Dify] Sending attachment '{filename or 'uploaded_file'}' ({len(extracted)} chars) in query")
     try:
         collected = []
         with httpx.stream("POST", url, json=payload, headers=headers, timeout=60) as resp:
@@ -375,8 +384,8 @@ def execute_dify(spec, prompt, attachments_text):
         print(f"Dify error for {spec['id']}: {e}", file=sys.stderr)
         return None
 
-def execute_specialist(spec, prompt, attachments_text, citations, groq_client):
-    dify_result = execute_dify(spec, prompt, attachments_text)
+def execute_specialist(spec, prompt, attachments_text, citations, groq_client, filename=None):
+    dify_result = execute_dify(spec, prompt, attachments_text, filename=filename)
     if dify_result:
         return dify_result
 
@@ -575,8 +584,9 @@ class FintackleHandler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(content_length).decode("utf-8"))
         user_prompt = body.get("prompt", "")
         attachments = body.get("attachments", [])
+        attachments_data = body.get("attachments_data", [])
         conversation_id = body.get("conversation_id")
-        decision_engine = "Gemini decision API" if len(attachments) > 0 else "Drex Max Finance"
+        decision_engine = "Gemini decision API" if len(attachments) > 0 or len(attachments_data) > 0 else "Drex Max Finance"
         forced_agent_id = body.get("forcedAgentId")
         threshold = float(body.get("threshold", 0.85))
         judge_enabled = bool(body.get("judgeEnabled", True))
@@ -585,12 +595,27 @@ class FintackleHandler(BaseHTTPRequestHandler):
         start_time = time.perf_counter()
 
         attachments_text = ""
-        for att in attachments:
-            text = extract_text_from_file(att.get("filename", ""), att.get("content", ""))
+        primary_filename = None
+        all_attachments = list(attachments)
+        for ad in attachments_data:
+            all_attachments.append({
+                "filename": ad.get("filename", ""),
+                "parsed_text": ad.get("parsed_text", ""),
+            })
+        for att in all_attachments:
+            filename = att.get("filename", "")
+            if att.get("parsed_text"):
+                text = att["parsed_text"]
+            else:
+                content_b64 = att.get("base64", "") or att.get("content", "")
+                text = extract_text_from_file(filename, content_b64)
             if text:
-                attachments_text += f"\n--- {att.get('filename')} ---\n{text[:2000]}\n"
+                text = text[:60000]
+                if primary_filename is None:
+                    primary_filename = filename
+                attachments_text += f"\n--- {filename} ---\n{text}\n"
 
-        citations = build_citation_map(attachments)
+        citations = build_citation_map(all_attachments)
 
         locked_agent_id = get_conversation_lock(conversation_id) if conversation_id else None
         forced_agent_id = forced_agent_id or locked_agent_id
@@ -654,7 +679,7 @@ class FintackleHandler(BaseHTTPRequestHandler):
             return
 
         candidate_results = []
-        primary_result = execute_specialist(assigned_agent, user_prompt, attachments_text, citations, groq_client)
+        primary_result = execute_specialist(assigned_agent, user_prompt, attachments_text, citations, groq_client, filename=primary_filename)
         candidate_results.append({
             "label": "Candidate A - Primary",
             "agent": assigned_agent["name"],
